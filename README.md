@@ -1,0 +1,120 @@
+# Test DFG
+
+Web para practicar los tests y supuestos prácticos de las carpetas de PDFs, con:
+
+- Menú con la misma estructura de carpetas que `content/`.
+- Preguntas y respuestas en el mismo orden que los PDFs (incluidos los enunciados de los supuestos y el calendario del supuesto de cómputo de plazos).
+- Botón **Corregir** en cada pregunta y botón **Corregir todas** en cada test.
+- Acceso solo con Google para las dos cuentas autorizadas (Alberto y Jon).
+- Sección **Preguntas falladas**: cada pregunta fallada se añade sola, y se quita con «Ya la domino» (o con «Quitar de falladas las acertadas» tras corregir).
+- HTML + JavaScript ES5 sin dependencias, compatible con iOS 9. Se publica en GitHub Pages.
+
+## Cómo se protegen las preguntas
+
+GitHub Pages es público: cualquier fichero del repositorio se puede descargar. Por eso **las preguntas no están en el repositorio**. Están en una hoja de cálculo de Google, compartida solo con las dos cuentas autorizadas, y la web la lee después de iniciar sesión. Hay tres barreras:
+
+1. La aplicación OAuth de Google está en modo **Prueba** con solo esas dos cuentas como usuarios de prueba: Google no deja iniciar sesión a nadie más.
+2. La hoja de cálculo solo está compartida con esas dos cuentas: Google rechaza cualquier otra petición.
+3. La web comprueba el correo y muestra «Acceso denegado» a cualquier otra cuenta. En `js/config.js` las cuentas están guardadas como hash SHA-256, para que las direcciones no aparezcan en el código público. Para añadir una cuenta: `printf '%s' 'correo@gmail.com' | shasum -a 256` y añade el resultado a `ALLOWED_EMAIL_HASHES`.
+
+`content/` (los PDFs) y `build/` (las preguntas extraídas) están en `.gitignore` y **no se suben nunca**.
+
+## Estructura
+
+```
+index.html          página única
+css/app.css         estilos
+js/config.js        configuración (ID de cliente de Google, ID de la hoja, hashes de las cuentas permitidas)
+js/app.js           aplicación
+tools/parse_pdfs.py extrae las preguntas de content/ a build/preguntas.json
+content/            PDFs originales (no se publica)
+build/              preguntas extraídas (no se publica)
+```
+
+## Puesta en marcha (una sola vez)
+
+### 1. Extraer las preguntas de los PDFs
+
+```sh
+python3 -m venv .venv
+.venv/bin/pip install -r tools/requirements.txt
+.venv/bin/python tools/parse_pdfs.py
+```
+
+Genera `build/preguntas.json` y muestra un informe por PDF (`OK` o `AVISO` con lo que no ha podido interpretar).
+
+### 2. Crear el acceso con Google (Google Cloud Console)
+
+Con la cuenta de Alberto, en <https://console.cloud.google.com/>:
+
+1. Crea un proyecto nuevo (por ejemplo «Test DFG»).
+2. **APIs y servicios → Biblioteca**: busca **Google Sheets API** y pulsa **Habilitar**.
+3. **Google Auth Platform** (pantalla de consentimiento de OAuth):
+   - Tipo de usuario: **Externo**. Pon el nombre de la app y tu correo de asistencia.
+   - **Público → Estado de publicación: Prueba** (no la publiques).
+   - **Usuarios de prueba**: añade las dos cuentas de Gmail autorizadas.
+4. **Clientes → Crear cliente → Aplicación web**:
+   - **Orígenes de JavaScript autorizados**: `https://acalvo.github.io`
+   - **URI de redirección autorizados**: `https://acalvo.github.io/test-dfg/` (con la barra final)
+   - Para probar en local añade también `http://localhost:8000` (origen) y `http://localhost:8000/` (redirección).
+5. Copia el **ID de cliente** en `GOOGLE_CLIENT_ID` dentro de `js/config.js`.
+
+### 3. Publicar en GitHub Pages
+
+```sh
+git init
+git add .
+git commit -m "Test DFG"
+git branch -M main
+git remote add origin https://github.com/acalvo/test-dfg.git
+git push -u origin main
+```
+
+Antes de hacer el commit, comprueba con `git status` que no aparecen `content/` ni `build/`.
+
+En GitHub: **Settings → Pages → Build and deployment → Deploy from a branch → `main` / `(root)`**. La web quedará en `https://acalvo.github.io/test-dfg/`.
+
+### 4. Crear la hoja con las preguntas
+
+1. Abre la web y entra con la cuenta de Alberto. Google avisará de que «la aplicación no está verificada» (es normal en modo Prueba): pulsa **Continuar** y acepta el permiso de Hojas de cálculo.
+2. Como aún no hay hoja configurada, se abre **Administración**. Selecciona `build/preguntas.json` y pulsa **Crear hoja nueva con estas preguntas**.
+3. Copia el ID que aparece en `SPREADSHEET_ID` dentro de `js/config.js`, haz commit y push.
+4. Abre la hoja en Google Drive (enlace en Administración) y **compártela con la cuenta de Jon como Editor**. Editor es necesario para que se guarden sus preguntas falladas.
+
+## Uso diario
+
+- La sesión de Google dura una hora y se renueva sola. Las respuestas en curso se guardan en el dispositivo, así que no se pierden al recargar.
+- Al pulsar **Corregir** o **Corregir todas**, las preguntas falladas se guardan en la pestaña `falladas` de la hoja (una fila por persona y pregunta, con el número de veces que se ha fallado). Las preguntas sin contestar no cuentan como falladas.
+- Quitar una pregunta de falladas no borra la fila: la marca como `dominada`. Si se vuelve a fallar, vuelve a la lista.
+
+## Añadir o corregir preguntas
+
+- **Nuevos PDFs**: cópialos en `content/` respetando las carpetas, vuelve a ejecutar `tools/parse_pdfs.py` y en **Administración** usa **Reemplazar las preguntas de la hoja actual**. Las preguntas falladas se conservan.
+  - El identificador de cada pregunta depende de la ruta del PDF y del número de pregunta. Si renombras o mueves un PDF, sus preguntas falladas anteriores dejarán de aparecer.
+- **Erratas**: se pueden corregir directamente en la pestaña `preguntas` de la hoja. Columnas:
+  - `tipo`: `titulo`, `contexto` (enunciado de un supuesto) o `pregunta`.
+  - `opciones`: una por línea, en formato `a) texto`.
+  - `respuesta`: la letra correcta, o `X` si la pregunta está anulada.
+  - `explicacion`: el fundamento que aparece en las soluciones.
+  - Un párrafo `[calendario] 2026-03; 2026-04 festivos 2,3,28` dentro de un contexto se muestra como calendario.
+
+  Después pulsa **Recargar preguntas desde la hoja** en Administración (o cierra y abre la pestaña).
+
+## Particularidades de los PDFs
+
+- `SUPUESTOS LEY 40-2015 - ABSTENCION Y RECUSACION` no tiene opciones en el PDF: las soluciones son «Sí/No hay abstención». Se ha convertido en dos opciones («Sí hay abstención» / «No hay abstención»), y el texto completo de la solución se muestra como explicación.
+- `SUPUESTOS NF 3-2007 - SUBVENCIONES DFG`, pregunta 8: la solución es «X». Se muestra como **anulada** y no cuenta en la nota.
+- `TEST LEY 39-2015 - PROCEDIMIENTO ADMINISTRATIVO ARTS 3 A 28` incluye una pregunta de **Reserva** al final.
+
+## Probar en local
+
+```sh
+python3 -m http.server 8000
+```
+
+- `http://localhost:8000/?demo`: **modo demo**, sin Google. Lee `build/preguntas.json` y guarda las falladas en el navegador. Solo funciona en `localhost`.
+- `http://localhost:8000/`: flujo real con Google (requiere haber añadido `http://localhost:8000` en el cliente OAuth).
+
+## Compatibilidad con iOS 9
+
+El código es ES5 (sin `let`/`const`, funciones flecha, `fetch`, variables CSS ni grid), y el inicio de sesión usa la redirección OAuth estándar en lugar de las librerías de Google, que no funcionan en navegadores antiguos. La página de inicio de sesión la sirve Google, así que si Google deja de aceptar Safari 9 en su pantalla de login no se puede solucionar desde esta web.

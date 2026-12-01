@@ -1,0 +1,1724 @@
+/*
+ * Test DFG — aplicación de tests.
+ *
+ * Escrito en ES5 para que funcione en iOS 9 (Safari 9): sin let/const, funciones
+ * flecha, plantillas, clases, fetch ni módulos. Usa XMLHttpRequest y Promise
+ * (disponible desde iOS 8).
+ *
+ * Las preguntas NO están en este repositorio: se leen de una hoja de cálculo de
+ * Google compartida solo con las cuentas autorizadas. El inicio de sesión es el
+ * flujo OAuth 2.0 de Google por redirección (no requiere librerías de Google).
+ */
+(function () {
+  'use strict';
+
+  var CFG = window.CONFIG || {};
+  var SCOPES = 'openid email https://www.googleapis.com/auth/spreadsheets';
+  var AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
+  var USERINFO_URL = 'https://www.googleapis.com/oauth2/v3/userinfo';
+  var REVOKE_URL = 'https://oauth2.googleapis.com/revoke';
+  var SHEETS_API = 'https://sheets.googleapis.com/v4/spreadsheets';
+  var BANK_SHEET = 'preguntas';
+  var FAIL_SHEET = 'falladas';
+  var BANK_HEADER = ['id', 'carpeta', 'test', 'orden', 'tipo', 'num', 'texto', 'opciones', 'respuesta', 'explicacion'];
+  var FAIL_HEADER = ['email', 'id', 'carpeta', 'test', 'num', 'estado', 'veces', 'primera', 'ultima', 'pregunta'];
+  var MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto',
+    'septiembre', 'octubre', 'noviembre', 'diciembre'];
+  // Modo demostración solo en local: http://localhost:8000/?demo (lee build/preguntas.json)
+  var DEMO = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && /[?&]demo\b/.test(location.search);
+
+  var state = {
+    user: null,      // {email, name}
+    bank: null,      // banco de preguntas construido desde la hoja
+    loadError: '',
+    session: null,   // test o repaso en curso
+    failedKeep: []   // falladas quitadas en esta visita (siguen visibles para poder deshacer)
+  };
+
+  /* =====================================================================
+   * Utilidades
+   * ===================================================================== */
+
+  function $(id) { return document.getElementById(id); }
+
+  function each(list, fn) {
+    for (var i = 0; i < list.length; i++) { fn(list[i], i); }
+  }
+
+  function closestAttr(node, attr) {
+    while (node && node !== document) {
+      if (node.getAttribute && node.getAttribute(attr) !== null) { return node; }
+      node = node.parentNode;
+    }
+    return null;
+  }
+
+  function hasClass(node, cls) {
+    return (' ' + node.className + ' ').indexOf(' ' + cls + ' ') >= 0;
+  }
+
+  function setClass(node, cls, on) {
+    if (on) { node.classList.add(cls); } else { node.classList.remove(cls); }
+  }
+
+  // Crea un elemento DOM. Todo el texto se inserta como texto (nunca HTML).
+  function el(tag, attrs, kids) {
+    var node = document.createElement(tag);
+    var k;
+    if (attrs) {
+      for (k in attrs) {
+        if (!attrs.hasOwnProperty(k) || attrs[k] === null || attrs[k] === undefined || attrs[k] === false) { continue; }
+        if (k === 'class') { node.className = attrs[k]; }
+        else if (k === 'text') { node.textContent = attrs[k]; }
+        else { node.setAttribute(k, attrs[k] === true ? '' : attrs[k]); }
+      }
+    }
+    if (kids !== undefined && kids !== null) {
+      if (Object.prototype.toString.call(kids) !== '[object Array]') { kids = [kids]; }
+      each(kids, function (kid) {
+        if (kid === null || kid === undefined || kid === false) { return; }
+        node.appendChild(typeof kid === 'object' ? kid : document.createTextNode(String(kid)));
+      });
+    }
+    return node;
+  }
+
+  function clearNode(node) {
+    while (node.firstChild) { node.removeChild(node.firstChild); }
+  }
+
+  function pad(n) { return n < 10 ? '0' + n : String(n); }
+
+  function nowStr() {
+    var d = new Date();
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' +
+      pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+
+  function fmtDate(s) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s || '');
+    return m ? m[3] + '/' + m[2] + '/' + m[1] : (s || '');
+  }
+
+  function enc(s) { return encodeURIComponent(s); }
+
+  function toQuery(obj) {
+    var out = [];
+    for (var k in obj) {
+      if (obj.hasOwnProperty(k)) { out.push(enc(k) + '=' + enc(obj[k])); }
+    }
+    return out.join('&');
+  }
+
+  function parseQuery(str) {
+    var out = {};
+    each(str.split('&'), function (part) {
+      if (!part) { return; }
+      var i = part.indexOf('=');
+      var k = i < 0 ? part : part.slice(0, i);
+      var v = i < 0 ? '' : part.slice(i + 1);
+      try { out[decodeURIComponent(k)] = decodeURIComponent(v.replace(/\+/g, ' ')); } catch (e) { /* ignorar */ }
+    });
+    return out;
+  }
+
+  function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
+
+  function randomToken() {
+    var s = '';
+    try {
+      var a = new Uint8Array(16);
+      window.crypto.getRandomValues(a);
+      for (var i = 0; i < a.length; i++) { s += (a[i] < 16 ? '0' : '') + a[i].toString(16); }
+    } catch (e) {
+      for (var j = 0; j < 4; j++) { s += Math.random().toString(36).slice(2); }
+    }
+    return s;
+  }
+
+  /* ---------- almacenamiento local (iOS en modo privado lanza excepciones) ---------- */
+
+  var memStore = {};
+  function storeGet(kind, key, def) {
+    var full = 'tdfg:' + key;
+    try {
+      var v = window[kind].getItem(full);
+      if (v !== null) { return JSON.parse(v); }
+    } catch (e) { /* ignorar */ }
+    return memStore.hasOwnProperty(kind + full) ? memStore[kind + full] : def;
+  }
+  function storeSet(kind, key, val) {
+    var full = 'tdfg:' + key;
+    memStore[kind + full] = val;
+    try { window[kind].setItem(full, JSON.stringify(val)); } catch (e) { /* sin espacio o modo privado */ }
+  }
+  function storeDel(kind, key) {
+    var full = 'tdfg:' + key;
+    delete memStore[kind + full];
+    try { window[kind].removeItem(full); } catch (e) { /* ignorar */ }
+  }
+  function lsGet(k, d) { return storeGet('localStorage', k, d); }
+  function lsSet(k, v) { storeSet('localStorage', k, v); }
+  function lsDel(k) { storeDel('localStorage', k); }
+  function ssGet(k, d) { return storeGet('sessionStorage', k, d); }
+  function ssSet(k, v) { storeSet('sessionStorage', k, v); }
+  function ssDel(k) { storeDel('sessionStorage', k); }
+
+  /* ---------- peticiones HTTP ---------- */
+
+  function xhr(method, url, body, token) {
+    return new Promise(function (resolve, reject) {
+      var x = new XMLHttpRequest();
+      x.open(method, url, true);
+      if (token) { x.setRequestHeader('Authorization', 'Bearer ' + token); }
+      if (body !== undefined && body !== null) { x.setRequestHeader('Content-Type', 'application/json'); }
+      x.onload = function () {
+        var data = null;
+        try { data = x.responseText ? JSON.parse(x.responseText) : null; } catch (e) { data = null; }
+        if (x.status >= 200 && x.status < 300) { resolve(data); return; }
+        var msg = 'Error HTTP ' + x.status;
+        if (data && data.error) {
+          msg = typeof data.error === 'string' ? (data.error_description || data.error) : (data.error.message || msg);
+        }
+        reject({ status: x.status, message: msg });
+      };
+      x.onerror = function () { reject({ status: 0, message: 'No hay conexión con el servidor' }); };
+      x.send(body !== undefined && body !== null ? JSON.stringify(body) : null);
+    });
+  }
+
+  var NEVER = { then: function () { return NEVER; } }; // promesa que nunca se resuelve (redirección en curso)
+
+  /* =====================================================================
+   * Autenticación con Google (OAuth 2.0, flujo implícito por redirección)
+   * ===================================================================== */
+
+  var Auth = {
+    redirectUri: function () {
+      return location.protocol + '//' + location.host + location.pathname.replace(/index\.html$/, '');
+    },
+
+    // silent=true intenta renovar la sesión sin mostrar nada (prompt=none)
+    start: function (silent, forceChooser) {
+      if (silent && Date.now() - lsGet('silentAt', 0) < 30000) { silent = false; } // evita bucles
+      if (silent) { lsSet('silentAt', Date.now()); }
+      var st = randomToken();
+      lsSet('oauthState', st);
+      var h = location.hash;
+      if (h && h.length > 1 && !/access_token=|error=/.test(h)) { lsSet('returnTo', h); }
+      var p = {
+        client_id: CFG.GOOGLE_CLIENT_ID,
+        redirect_uri: Auth.redirectUri(),
+        response_type: 'token',
+        scope: SCOPES,
+        state: st,
+        include_granted_scopes: 'true'
+      };
+      if (silent) { p.prompt = 'none'; }
+      else if (forceChooser) { p.prompt = 'select_account'; }
+      var hint = lsGet('email', '');
+      if (hint && !forceChooser) { p.login_hint = hint; }
+      location.href = AUTH_URL + '?' + toQuery(p);
+      return NEVER;
+    },
+
+    // Procesa la vuelta desde Google (#access_token=... o #error=...)
+    handleRedirect: function () {
+      var h = location.hash.replace(/^#/, '');
+      if (!/(^|&)(access_token|error)=/.test(h)) { return null; }
+      var p = parseQuery(h);
+      var expected = lsGet('oauthState', '');
+      var back = lsGet('returnTo', '#/');
+      lsDel('oauthState');
+      lsDel('returnTo');
+      history.replaceState(null, document.title, location.pathname + location.search + back);
+      if (!expected || p.state !== expected) { return { error: 'state' }; }
+      if (p.error) { return { error: p.error }; }
+      var secs = parseInt(p.expires_in, 10) || 3600;
+      lsSet('token', { v: p.access_token, exp: Date.now() + secs * 1000 });
+      lsDel('silentAt');
+      return { ok: true };
+    },
+
+    token: function () {
+      var t = lsGet('token', null);
+      if (!t || !t.v || Date.now() > t.exp - 60000) { return null; }
+      return t.v;
+    },
+
+    clear: function () {
+      lsDel('token');
+      lsDel('user');
+    }
+  };
+
+  // Llamada autenticada a las APIs de Google. Si el token ha caducado renueva la
+  // sesión (redirección); las respuestas y fallos pendientes están guardados localmente.
+  function api(method, url, body) {
+    var tok = Auth.token();
+    if (!tok) { return Auth.start(true); }
+    return xhr(method, url, body, tok).then(null, function (err) {
+      if (err.status === 401) {
+        Auth.clear();
+        return Auth.start(true);
+      }
+      throw err;
+    });
+  }
+
+  // SHA-256 en ES5 puro (iOS 9 no tiene una implementación utilizable). Devuelve hex.
+  function sha256(str) {
+    var K = [
+      0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+      0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+      0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+      0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+      0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+      0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+      0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+      0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+    ];
+    var H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+    var bytes = unescape(encodeURIComponent(str)); // UTF-8
+    var len = bytes.length;
+    var words = [];
+    var i, j;
+    for (i = 0; i < len; i++) { words[i >> 2] |= (bytes.charCodeAt(i) & 0xff) << (24 - (i % 4) * 8); }
+    words[len >> 2] |= 0x80 << (24 - (len % 4) * 8);
+    var nWords = (((len + 8) >> 6) + 1) * 16;
+    for (i = 0; i < nWords; i++) { words[i] = words[i] | 0; }
+    words[nWords - 1] = len * 8;
+    function rotr(x, n) { return (x >>> n) | (x << (32 - n)); }
+    var w = [];
+    for (i = 0; i < nWords; i += 16) {
+      var a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7];
+      for (j = 0; j < 64; j++) {
+        if (j < 16) { w[j] = words[i + j]; }
+        else {
+          var s0 = rotr(w[j - 15], 7) ^ rotr(w[j - 15], 18) ^ (w[j - 15] >>> 3);
+          var s1 = rotr(w[j - 2], 17) ^ rotr(w[j - 2], 19) ^ (w[j - 2] >>> 10);
+          w[j] = (w[j - 16] + s0 + w[j - 7] + s1) | 0;
+        }
+        var t1 = (h + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + ((e & f) ^ (~e & g)) + K[j] + w[j]) | 0;
+        var t2 = ((rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) | 0;
+        h = g; g = f; f = e; e = (d + t1) | 0; d = c; c = b; b = a; a = (t1 + t2) | 0;
+      }
+      H[0] = (H[0] + a) | 0; H[1] = (H[1] + b) | 0; H[2] = (H[2] + c) | 0; H[3] = (H[3] + d) | 0;
+      H[4] = (H[4] + e) | 0; H[5] = (H[5] + f) | 0; H[6] = (H[6] + g) | 0; H[7] = (H[7] + h) | 0;
+    }
+    var out = '';
+    for (i = 0; i < 8; i++) { out += ('00000000' + (H[i] >>> 0).toString(16)).slice(-8); }
+    return out;
+  }
+
+  function isAllowed(email) {
+    email = String(email || '').trim().toLowerCase();
+    if (!email) { return false; }
+    var hash = sha256(email);
+    var hashes = CFG.ALLOWED_EMAIL_HASHES || [];
+    var plain = CFG.ALLOWED_EMAILS || [];
+    var i;
+    for (i = 0; i < hashes.length; i++) {
+      if (String(hashes[i]).toLowerCase() === hash) { return true; }
+    }
+    for (i = 0; i < plain.length; i++) {
+      if (String(plain[i]).toLowerCase() === email) { return true; }
+    }
+    return false;
+  }
+
+  function loadUser() {
+    var tok = lsGet('token', null);
+    var cached = lsGet('user', null);
+    if (cached && tok && cached.tk === tok.v.slice(-16)) { return Promise.resolve(cached); }
+    return api('GET', USERINFO_URL).then(function (u) {
+      var user = {
+        email: String(u.email || '').toLowerCase(),
+        verified: u.email_verified !== false,
+        name: u.given_name || u.name || '',
+        tk: tok.v.slice(-16)
+      };
+      lsSet('user', user);
+      lsSet('email', user.email);
+      return user;
+    });
+  }
+
+  /* =====================================================================
+   * Banco de preguntas
+   * ===================================================================== */
+
+  function sheetId() {
+    return lsGet('sheetIdLocal', '') || CFG.SPREADSHEET_ID || '';
+  }
+
+  function valuesUrl(id, range) {
+    return SHEETS_API + '/' + enc(id) + '/values/' + enc(range);
+  }
+
+  // Filas (objetos) del fichero build/preguntas.json -> filas de la hoja (arrays)
+  function jsonToRows(json) {
+    if (!json || Object.prototype.toString.call(json.rows) !== '[object Array]') {
+      throw new Error('El fichero no tiene el formato esperado (falta "rows").');
+    }
+    var out = [];
+    each(json.rows, function (r) {
+      var vals = [r.id, r.path, r.test, r.order, r.type, r.n, r.text, r.options, r.answer, r.explanation];
+      out.push(vals.map(function (v) { return v === null || v === undefined ? '' : v; }));
+    });
+    return out;
+  }
+
+  function parseOptions(text) {
+    var opts = [];
+    each(String(text || '').split('\n'), function (line) {
+      var m = /^\s*([a-zA-Z])\s*\)\s*([\s\S]*)$/.exec(line);
+      if (m) { opts.push({ letter: m[1].toLowerCase(), text: m[2].trim() }); }
+      else if (opts.length && line.trim()) { opts[opts.length - 1].text += ' ' + line.trim(); }
+    });
+    return opts;
+  }
+
+  function newFolder(name, path) {
+    return { name: name, path: path, folders: [], tests: [], qCount: 0, testCount: 0 };
+  }
+
+  function folderFor(bank, path) {
+    if (bank.folders.hasOwnProperty(path)) { return bank.folders[path]; }
+    var idx = path.lastIndexOf('/');
+    var parent = idx < 0 ? bank.root : folderFor(bank, path.slice(0, idx));
+    var f = newFolder(idx < 0 ? path : path.slice(idx + 1), path);
+    parent.folders.push(f);
+    bank.folders[path] = f;
+    return f;
+  }
+
+  function buildBank(rows) {
+    var groups = [];
+    var byKey = {};
+    each(rows || [], function (r, i) {
+      function c(k) { var v = r[k]; return v === null || v === undefined ? '' : String(v); }
+      var rec = {
+        id: c(0).trim(), path: c(1).trim().replace(/^\/+|\/+$/g, ''), test: c(2).trim(),
+        order: parseFloat(c(3)) || 0, type: c(4).trim().toLowerCase(), n: c(5).trim(),
+        text: c(6).trim(), options: c(7), answer: c(8).trim(), explanation: c(9).trim(), idx: i
+      };
+      if (!rec.test || !rec.type) { return; }
+      var key = rec.path + '\u0001' + rec.test;
+      var g = byKey[key];
+      if (!g) { g = byKey[key] = { path: rec.path, name: rec.test, recs: [] }; groups.push(g); }
+      g.recs.push(rec);
+    });
+
+    var bank = { root: newFolder('', ''), folders: {}, tests: {}, testList: [], questions: {}, qList: [] };
+    bank.folders[''] = bank.root;
+
+    each(groups, function (g) {
+      g.recs.sort(function (a, b) { return (a.order - b.order) || (a.idx - b.idx); });
+      var t = { id: '', path: g.path, name: g.name, title: '', subtitle: '', items: [], questions: [] };
+      var ctx = [];
+      each(g.recs, function (r) {
+        if (r.type === 'titulo') {
+          t.id = t.id || r.id;
+          t.title = r.text;
+          t.subtitle = String(r.options || '').trim();
+        } else if (r.type === 'contexto') {
+          var cItem = { kind: 'ctx', id: r.id, text: r.text };
+          t.items.push(cItem);
+          ctx = ctx.concat([cItem]);
+        } else if (r.type === 'pregunta') {
+          if (!r.id || bank.questions.hasOwnProperty(r.id)) { return; }
+          var ans = r.answer.toLowerCase();
+          var opts = parseOptions(r.options);
+          var valid = false;
+          each(opts, function (o) { if (o.letter === ans) { valid = true; } });
+          var q = {
+            kind: 'q', id: r.id, n: r.n, text: r.text, options: opts,
+            answer: valid ? ans : null, explanation: r.explanation, test: t, ctx: ctx,
+            idx: bank.qList.length
+          };
+          q.label = /^r/i.test(q.n) ? 'Reserva' : 'Pregunta ' + q.n;
+          t.items.push(q);
+          t.questions.push(q);
+          bank.questions[q.id] = q;
+          bank.qList.push(q);
+        }
+      });
+      if (!t.id) { t.id = ((g.recs[0] && g.recs[0].id) || '').split('-')[0] || ('t' + bank.testList.length); }
+      while (bank.tests.hasOwnProperty(t.id)) { t.id += '_'; }
+      bank.tests[t.id] = t;
+      bank.testList.push(t);
+      var f = folderFor(bank, t.path);
+      f.tests.push(t);
+      // contadores acumulados en las carpetas
+      var p = t.path;
+      while (true) {
+        var fo = bank.folders[p];
+        fo.qCount += t.questions.length;
+        fo.testCount += 1;
+        if (p === '') { break; }
+        var cut = p.lastIndexOf('/');
+        p = cut < 0 ? '' : p.slice(0, cut);
+      }
+    });
+    return bank;
+  }
+
+  /* =====================================================================
+   * Preguntas falladas (hoja "falladas")
+   *
+   * Columnas: email | id | carpeta | test | num | estado | veces | primera | ultima | pregunta
+   * Las filas nunca se borran: "dominada" marca las quitadas de la lista, así los
+   * números de fila no cambian aunque las dos personas escriban a la vez.
+   * Los cambios se guardan primero en una cola local y luego se envían a la hoja.
+   * ===================================================================== */
+
+  var Failed = {
+    map: {},          // id -> {row, estado, veces, primera, ultima}
+    flushing: false,
+    again: false,
+    retryTimer: null,
+
+    pendingKey: function () { return 'pending:' + (state.user ? state.user.email : ''); },
+
+    load: function (rows, email) {
+      var map = {};
+      each(rows || [], function (r, i) {
+        if (String(r[0] || '').toLowerCase() !== email) { return; }
+        var id = String(r[1] || '');
+        if (!id || map.hasOwnProperty(id)) { return; }
+        map[id] = {
+          row: DEMO ? null : i + 2,
+          estado: String(r[5] || 'activa'),
+          veces: parseInt(r[6], 10) || 1,
+          primera: String(r[7] || ''),
+          ultima: String(r[8] || '')
+        };
+      });
+      Failed.map = map;
+      // aplica los cambios que quedaron sin enviar (p. ej. por una renovación de sesión)
+      each(lsGet(Failed.pendingKey(), []), function (op) { Failed.apply(op); });
+    },
+
+    apply: function (op) {
+      var e = Failed.map[op.id];
+      if (op.t === 'fail') {
+        if (!e) { e = Failed.map[op.id] = { row: null, estado: 'activa', veces: 0, primera: op.at, ultima: op.at }; }
+        e.veces += 1;
+        e.ultima = op.at;
+        e.estado = 'activa';
+      } else if (e && op.t === 'master') {
+        e.estado = 'dominada';
+      } else if (e && op.t === 'restore') {
+        e.estado = 'activa';
+      }
+    },
+
+    push: function (t, id) {
+      var op = { t: t, id: id, at: nowStr() };
+      Failed.apply(op);
+      var key = Failed.pendingKey();
+      var list = lsGet(key, []);
+      list.push(op);
+      lsSet(key, list);
+      updateBadges();
+    },
+
+    fail: function (id) { Failed.push('fail', id); },
+    master: function (id) { Failed.push('master', id); },
+    restore: function (id) { Failed.push('restore', id); },
+
+    isActive: function (id) {
+      var e = Failed.map[id];
+      return !!(e && e.estado === 'activa');
+    },
+
+    activeQuestions: function () {
+      var out = [];
+      if (!state.bank) { return out; }
+      each(state.bank.qList, function (q) { if (Failed.isActive(q.id)) { out.push(q); } });
+      return out;
+    },
+
+    rowValues: function (id) {
+      var e = Failed.map[id];
+      var q = state.bank && state.bank.questions[id];
+      var snippet = q ? q.text.slice(0, 140) : '';
+      return [state.user.email, id, q ? q.test.path : '', q ? q.test.name : '', q ? q.n : '',
+        e.estado, e.veces, e.primera, e.ultima, snippet];
+    },
+
+    // Envía la cola de cambios a la hoja
+    flush: function () {
+      if (!state.user) { return; }
+      if (Failed.flushing) { Failed.again = true; return; }
+      var key = Failed.pendingKey();
+      var ops = lsGet(key, []);
+      if (!ops.length) { setSync(''); return; }
+      if (DEMO) { Failed.saveDemo(); lsSet(key, []); setSync('ok'); return; }
+
+      var seen = {};
+      var updates = [];
+      var appends = [];
+      var appendIds = [];
+      each(ops, function (op) {
+        if (seen[op.id] || !Failed.map[op.id]) { return; }
+        seen[op.id] = true;
+        var e = Failed.map[op.id];
+        var vals = Failed.rowValues(op.id);
+        if (e.row) { updates.push({ range: FAIL_SHEET + '!A' + e.row + ':J' + e.row, values: [vals] }); }
+        else { appends.push(vals); appendIds.push(op.id); }
+      });
+
+      Failed.flushing = true;
+      setSync('saving');
+      var id = sheetId();
+      var p = Promise.resolve();
+      if (updates.length) {
+        p = p.then(function () {
+          return api('POST', SHEETS_API + '/' + enc(id) + '/values:batchUpdate',
+            { valueInputOption: 'RAW', data: updates });
+        });
+      }
+      if (appends.length) {
+        p = p.then(function () {
+          return api('POST', valuesUrl(id, FAIL_SHEET + '!A:J') +
+            ':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS', { values: appends });
+        }).then(function (res) {
+          var range = (res && res.updates && res.updates.updatedRange) || '';
+          var m = /![A-Z]+(\d+)/.exec(range);
+          if (m) {
+            var start = parseInt(m[1], 10);
+            each(appendIds, function (qid, i) { Failed.map[qid].row = start + i; });
+          }
+        });
+      }
+      p.then(function () {
+        var cur = lsGet(key, []);
+        lsSet(key, cur.slice(ops.length));
+        Failed.flushing = false;
+        setSync('ok');
+        if (Failed.again || cur.length > ops.length) { Failed.again = false; Failed.flush(); }
+      }, function (err) {
+        Failed.flushing = false;
+        setSync('error', err && err.message);
+        clearTimeout(Failed.retryTimer);
+        Failed.retryTimer = setTimeout(Failed.flush, 30000);
+      });
+    },
+
+    saveDemo: function () {
+      var rows = [];
+      for (var id in Failed.map) {
+        if (Failed.map.hasOwnProperty(id)) { rows.push(Failed.rowValues(id)); }
+      }
+      lsSet('demoFailed', rows);
+    }
+  };
+
+  /* =====================================================================
+   * Carga inicial
+   * ===================================================================== */
+
+  function loadRemote() {
+    var id = sheetId();
+    var cached = ssGet('bank:' + id, null);
+    var ranges = [FAIL_SHEET + '!A2:J'];
+    if (!cached) { ranges.unshift(BANK_SHEET + '!A2:J'); }
+    var url = SHEETS_API + '/' + enc(id) + '/values:batchGet?' +
+      ranges.map(function (r) { return 'ranges=' + enc(r); }).join('&');
+    return api('GET', url).then(function (res) {
+      var vr = (res && res.valueRanges) || [];
+      var bankRows = cached || (vr[0] && vr[0].values) || [];
+      if (!cached && bankRows.length) { ssSet('bank:' + id, bankRows); }
+      var failRows = (vr[cached ? 0 : 1] || {}).values || [];
+      return { bankRows: bankRows, failRows: failRows };
+    });
+  }
+
+  function loadData() {
+    showScreen('loading', { text: 'Cargando preguntas…' });
+    return loadRemote().then(function (d) {
+      state.bank = buildBank(d.bankRows);
+      state.loadError = d.bankRows.length ? '' : 'La hoja no contiene preguntas todavía. Impórtalas desde Administración.';
+      Failed.load(d.failRows, state.user.email);
+      enterApp();
+      Failed.flush();
+    }, function (err) {
+      state.bank = buildBank([]);
+      if (err.status === 403) {
+        state.loadError = 'Tu cuenta (' + state.user.email + ') no tiene acceso a la hoja de preguntas. ' +
+          'Pide a su propietario que la comparta contigo como Editor.';
+      } else if (err.status === 404) {
+        state.loadError = 'No se encuentra la hoja de preguntas. Revisa SPREADSHEET_ID en js/config.js.';
+      } else if (err.status === 400 && /Unable to parse range/i.test(err.message)) {
+        state.loadError = 'A la hoja le faltan las pestañas "' + BANK_SHEET + '" y "' + FAIL_SHEET + '". Vuelve a importar desde Administración.';
+      } else {
+        state.loadError = 'No se han podido cargar las preguntas: ' + err.message;
+      }
+      Failed.map = {};
+      enterApp();
+    });
+  }
+
+  function startDemo() {
+    state.user = { email: 'demo@localhost', name: 'Demo' };
+    showScreen('loading', { text: 'Cargando build/preguntas.json…' });
+    xhr('GET', 'build/preguntas.json?' + Date.now()).then(function (json) {
+      state.bank = buildBank(jsonToRows(json));
+      Failed.load(lsGet('demoFailed', []), state.user.email);
+      enterApp();
+      Failed.flush();
+    }, function (err) {
+      showScreen('message', { title: 'Modo demo', text: 'No se ha podido leer build/preguntas.json: ' + err.message });
+    });
+  }
+
+  function init() {
+    if (!window.Promise || !window.XMLHttpRequest || !document.body.classList) {
+      showScreen('message', { title: 'Navegador no compatible', text: 'Actualiza el navegador para usar esta web.' });
+      return;
+    }
+    bindEvents();
+    if (CFG.APP_TITLE) { $('brand').textContent = CFG.APP_TITLE; document.title = CFG.APP_TITLE; }
+    if (DEMO) { startDemo(); return; }
+    if (!CFG.GOOGLE_CLIENT_ID) {
+      showScreen('message', {
+        title: 'Falta configuración',
+        text: 'Indica GOOGLE_CLIENT_ID en js/config.js (ver README.md).'
+      });
+      return;
+    }
+
+    var r = Auth.handleRedirect();
+    if (r && r.error) {
+      var msgs = {
+        access_denied: 'Has cancelado el acceso con Google.',
+        state: 'La respuesta de Google no es válida. Vuelve a intentarlo.'
+      };
+      showLogin(msgs[r.error] || '');
+      return;
+    }
+    if (!Auth.token()) {
+      // Ya había iniciado sesión antes: renovación silenciosa sin pulsar nada
+      if (lsGet('email', '') && !r) { Auth.start(true); return; }
+      showLogin('');
+      return;
+    }
+
+    showScreen('loading', { text: 'Comprobando la cuenta…' });
+    loadUser().then(function (u) {
+      if (!u.verified || !isAllowed(u.email)) {
+        revokeToken();
+        Auth.clear();
+        lsDel('email');
+        showScreen('denied', { email: u.email });
+        return;
+      }
+      state.user = u;
+      if (!sheetId()) {
+        state.bank = buildBank([]);
+        enterApp();
+        if (!/^#\/admin/.test(location.hash)) { location.hash = '#/admin'; }
+        return;
+      }
+      return loadData();
+    }).then(null, function (err) {
+      showScreen('message', { title: 'Error', text: (err && err.message) || String(err), retry: true });
+    });
+  }
+
+  function revokeToken() {
+    var t = lsGet('token', null);
+    if (t && t.v) {
+      xhr('POST', REVOKE_URL + '?token=' + enc(t.v)).then(null, function () { /* ignorar */ });
+    }
+  }
+
+  /* =====================================================================
+   * Pantallas completas (login, carga, errores)
+   * ===================================================================== */
+
+  function showScreen(kind, o) {
+    o = o || {};
+    document.body.className = 'state-screen';
+    var box = el('div', { 'class': 'screen-box' });
+    if (kind === 'loading') {
+      box.appendChild(el('div', { 'class': 'spinner' }));
+      box.appendChild(el('p', { text: o.text || 'Cargando…' }));
+    } else if (kind === 'login') {
+      box.appendChild(el('div', { 'class': 'logo', text: 'T' }));
+      box.appendChild(el('h1', { text: CFG.APP_TITLE || 'Test DFG' }));
+      box.appendChild(el('p', { text: 'Acceso restringido. Entra con tu cuenta de Google autorizada.' }));
+      if (o.error) { box.appendChild(el('p', { 'class': 'error', text: o.error })); }
+      if (o.note) { box.appendChild(el('p', { text: o.note })); }
+      box.appendChild(el('button', { type: 'button', 'class': 'btn', 'data-act': 'login' }, 'Entrar con Google'));
+    } else if (kind === 'denied') {
+      box.appendChild(el('h1', { text: 'Acceso denegado' }));
+      box.appendChild(el('p', { text: 'La cuenta ' + (o.email || '') + ' no tiene permiso para usar esta web.' }));
+      box.appendChild(el('button', { type: 'button', 'class': 'btn', 'data-act': 'login-other' }, 'Entrar con otra cuenta'));
+    } else {
+      box.appendChild(el('h1', { text: o.title || '' }));
+      box.appendChild(el('p', { text: o.text || '' }));
+      if (o.retry) {
+        box.appendChild(el('button', { type: 'button', 'class': 'btn', 'data-act': 'reload-page' }, 'Reintentar'));
+      }
+    }
+    var screen = $('screen');
+    clearNode(screen);
+    screen.appendChild(box);
+  }
+
+  function showLogin(error) { showScreen('login', { error: error }); }
+
+  /* =====================================================================
+   * Estructura principal
+   * ===================================================================== */
+
+  function enterApp() {
+    document.body.className = 'state-app';
+    var ub = $('userBox');
+    clearNode(ub);
+    ub.appendChild(el('span', { 'class': 'email', text: state.user.email }));
+    if (!DEMO) {
+      ub.appendChild(el('button', { type: 'button', 'class': 'btn ghost small', 'data-act': 'logout' }, 'Salir'));
+    } else {
+      ub.appendChild(el('span', { 'class': 'pill' }, 'DEMO'));
+    }
+    renderSidebar();
+    route();
+  }
+
+  function setSync(kind, msg) {
+    var s = $('sync');
+    clearNode(s);
+    s.className = 'sync ' + (kind || '');
+    if (kind === 'saving') { s.appendChild(document.createTextNode('Guardando…')); }
+    else if (kind === 'ok') { s.appendChild(document.createTextNode('Guardado ✓')); }
+    else if (kind === 'error') {
+      s.setAttribute('title', msg || '');
+      s.appendChild(document.createTextNode('Sin guardar'));
+      s.appendChild(el('button', { type: 'button', 'class': 'btn small secondary', 'data-act': 'retry-sync' }, 'Reintentar'));
+    }
+  }
+
+  function navLink(href, label, nav, badge) {
+    var a = el('a', { href: href, 'class': 'nav-link', 'data-nav': nav }, label);
+    if (badge !== undefined) { a.appendChild(badge); }
+    return a;
+  }
+
+  function renderSidebar() {
+    var nav = $('sidebar');
+    clearNode(nav);
+    nav.appendChild(navLink('#/', 'Inicio', 'home'));
+    nav.appendChild(navLink('#/falladas', 'Preguntas falladas', 'falladas',
+      el('span', { 'class': 'badge', id: 'failBadge' }, '0')));
+    nav.appendChild(el('div', { 'class': 'nav-sep', text: 'Temario' }));
+    if (state.bank) { nav.appendChild(renderTree(state.bank.root)); }
+    nav.appendChild(el('div', { 'class': 'nav-sep', text: 'Opciones' }));
+    nav.appendChild(navLink('#/admin', 'Administración', 'admin'));
+    updateBadges();
+  }
+
+  function renderTree(folder) {
+    var open = lsGet('openFolders', {});
+    var ul = el('ul', { 'class': 'tree' });
+    each(folder.folders, function (f) {
+      var li = el('li', { 'class': 'tf' + (open[f.path] ? ' open' : ''), 'data-folder': f.path });
+      li.appendChild(el('div', { 'class': 'tf-row' }, [
+        el('button', { type: 'button', 'class': 'tf-toggle', 'data-act': 'toggle', 'data-arg': f.path, 'aria-label': 'Abrir o cerrar ' + f.name }),
+        el('a', { href: '#/c/' + enc(f.path), 'class': 'tf-name', 'data-nav': 'c:' + f.path }, f.name)
+      ]));
+      li.appendChild(renderTree(f));
+      ul.appendChild(li);
+    });
+    each(folder.tests, function (t) {
+      ul.appendChild(el('li', { 'class': 'tt' }, el('a', { href: '#/t/' + t.id, 'data-nav': 't:' + t.id }, t.name)));
+    });
+    return ul;
+  }
+
+  function toggleFolder(path, forceOpen) {
+    var open = lsGet('openFolders', {});
+    var lis = $('sidebar').querySelectorAll('li.tf');
+    for (var i = 0; i < lis.length; i++) {
+      if (lis[i].getAttribute('data-folder') === path) {
+        var isOpen = forceOpen ? true : !hasClass(lis[i], 'open');
+        setClass(lis[i], 'open', isOpen);
+        if (isOpen) { open[path] = true; } else { delete open[path]; }
+      }
+    }
+    lsSet('openFolders', open);
+  }
+
+  function markActiveNav(key, folderPath) {
+    var links = $('sidebar').querySelectorAll('[data-nav]');
+    for (var i = 0; i < links.length; i++) {
+      setClass(links[i], 'active', links[i].getAttribute('data-nav') === key);
+    }
+    // despliega las carpetas que contienen la página actual
+    if (folderPath !== undefined && folderPath !== null) {
+      var parts = folderPath ? folderPath.split('/') : [];
+      for (var j = 1; j <= parts.length; j++) { toggleFolder(parts.slice(0, j).join('/'), true); }
+    }
+  }
+
+  function updateBadges() {
+    var b = $('failBadge');
+    if (!b) { return; }
+    var n = Failed.activeQuestions().length;
+    b.textContent = String(n);
+    b.className = 'badge' + (n ? '' : ' zero');
+  }
+
+  function closeMenu() { document.body.classList.remove('nav-open'); }
+
+  /* =====================================================================
+   * Rutas
+   * ===================================================================== */
+
+  function route() {
+    if (!state.user || !state.bank || hasClass(document.body, 'state-screen')) { return; }
+    var h = location.hash.replace(/^#\/?/, '');
+    var slash = h.indexOf('/');
+    var head = slash < 0 ? h : h.slice(0, slash);
+    var rest = slash < 0 ? '' : h.slice(slash + 1);
+    var arg = '';
+    try { arg = decodeURIComponent(rest); } catch (e) { arg = rest; }
+    state.session = null;
+    if (head !== 'falladas') { state.failedKeep = []; }
+    var main = $('main');
+    clearNode(main);
+    closeMenu();
+    if (head === 'c') { viewFolder(main, arg); }
+    else if (head === 't') { viewTest(main, arg); }
+    else if (head === 'falladas') { viewFailed(main, arg); }
+    else if (head === 'admin') { viewAdmin(main); }
+    else { viewHome(main); }
+    window.scrollTo(0, 0);
+  }
+
+  function crumbs(path, extra) {
+    var box = el('div', { 'class': 'crumbs' });
+    box.appendChild(el('a', { href: '#/' }, 'Inicio'));
+    var parts = path ? path.split('/') : [];
+    each(parts, function (p, i) {
+      box.appendChild(el('span', { 'class': 'sep' }, '›'));
+      box.appendChild(el('a', { href: '#/c/' + enc(parts.slice(0, i + 1).join('/')) }, p));
+    });
+    if (extra) {
+      box.appendChild(el('span', { 'class': 'sep' }, '›'));
+      box.appendChild(el('span', null, extra));
+    }
+    return box;
+  }
+
+  function errorBanner(main) {
+    if (state.loadError) {
+      main.appendChild(el('div', { 'class': 'banner error' }, [
+        state.loadError + ' ',
+        el('a', { href: '#/admin' }, 'Ir a Administración')
+      ]));
+    }
+  }
+
+  /* ---------- Inicio y carpetas ---------- */
+
+  function folderCards(main, folder) {
+    var box = el('div', { 'class': 'cards' });
+    each(folder.folders, function (f) {
+      box.appendChild(el('a', { 'class': 'card folder', href: '#/c/' + enc(f.path) }, [
+        el('div', { 'class': 'card-title', text: f.name }),
+        el('div', { 'class': 'meta', text: plural(f.testCount, 'test', 'tests') + ' · ' + plural(f.qCount, 'pregunta', 'preguntas') })
+      ]));
+    });
+    each(folder.tests, function (t) {
+      var res = lsGet('res:' + state.user.email + ':' + t.id, null);
+      var failedN = 0;
+      each(t.questions, function (q) { if (Failed.isActive(q.id)) { failedN++; } });
+      var meta = el('div', { 'class': 'meta' }, plural(t.questions.length, 'pregunta', 'preguntas'));
+      if (res) {
+        meta.appendChild(el('span', { 'class': 'pill ' + (res.ok >= res.total / 2 ? 'ok' : 'ko') },
+          'Último: ' + res.ok + '/' + res.total));
+      }
+      if (failedN) { meta.appendChild(el('span', { 'class': 'pill ko' }, plural(failedN, 'fallada', 'falladas'))); }
+      box.appendChild(el('a', { 'class': 'card', href: '#/t/' + t.id }, [
+        el('div', { 'class': 'card-title', text: t.name }),
+        t.subtitle ? el('div', { 'class': 'meta', text: t.subtitle }) : null,
+        meta
+      ]));
+    });
+    if (!folder.folders.length && !folder.tests.length) {
+      box.appendChild(el('p', { 'class': 'empty', text: 'Esta carpeta está vacía.' }));
+    }
+    main.appendChild(box);
+  }
+
+  function viewHome(main) {
+    markActiveNav('home', null);
+    main.appendChild(el('h1', { text: 'Hola' + (state.user.name ? ', ' + state.user.name : '') }));
+    main.appendChild(el('p', { 'class': 'subtitle', text: 'Elige un test del temario o repasa las preguntas que has fallado.' }));
+    errorBanner(main);
+    var n = Failed.activeQuestions().length;
+    main.appendChild(el('div', { 'class': 'cards' }, el('a', { 'class': 'card failed-card', href: '#/falladas' }, [
+      el('div', { 'class': 'card-title', text: 'Preguntas falladas' }),
+      el('div', { 'class': 'meta', text: n ? plural(n, 'pregunta pendiente', 'preguntas pendientes') + ' de repasar' : 'No tienes preguntas falladas pendientes.' })
+    ])));
+    main.appendChild(el('h2', { text: 'Temario' }));
+    folderCards(main, state.bank.root);
+  }
+
+  function viewFolder(main, path) {
+    var f = state.bank.folders[path];
+    if (!f) { main.appendChild(el('p', { 'class': 'empty', text: 'No existe esta carpeta.' })); return; }
+    markActiveNav('c:' + path, path);
+    var parent = path.lastIndexOf('/') < 0 ? '' : path.slice(0, path.lastIndexOf('/'));
+    main.appendChild(crumbs(parent, f.name));
+    main.appendChild(el('h1', { text: f.name }));
+    main.appendChild(el('p', { 'class': 'meta', text: plural(f.testCount, 'test', 'tests') + ' · ' + plural(f.qCount, 'pregunta', 'preguntas') }));
+    folderCards(main, f);
+  }
+
+  /* ---------- Bloques de texto, supuestos y calendarios ---------- */
+
+  function renderCalendars(spec) {
+    var wrap = el('div', { 'class': 'cals' });
+    var any = false;
+    each(spec.split(';'), function (part) {
+      var m = /(\d{4})-(\d{1,2})(?:\s+festivos\s+([\d,\s]+))?/.exec(part);
+      if (!m) { return; }
+      any = true;
+      var y = parseInt(m[1], 10);
+      var mo = parseInt(m[2], 10) - 1;
+      var hol = {};
+      if (m[3]) { each(m[3].split(','), function (d) { d = parseInt(d, 10); if (d) { hol[d] = true; } }); }
+      var table = el('table', { 'class': 'cal' });
+      table.appendChild(el('caption', { text: MONTHS[mo] + ' ' + y }));
+      var thead = el('tr');
+      each(['Lu', 'Ma', 'Mi', 'Ju', 'Vi', 'Sá', 'Do'], function (d) { thead.appendChild(el('th', { text: d })); });
+      table.appendChild(thead);
+      var first = (new Date(y, mo, 1).getDay() + 6) % 7;
+      var days = new Date(y, mo + 1, 0).getDate();
+      var tr = el('tr');
+      var col;
+      for (col = 0; col < first; col++) { tr.appendChild(el('td')); }
+      for (var d = 1; d <= days; d++) {
+        var cls = (hol[d] ? 'hol' : '') + (col >= 5 ? ' we' : '');
+        tr.appendChild(el('td', { 'class': cls.trim() || null, text: String(d) }));
+        col++;
+        if (col === 7) { table.appendChild(tr); tr = el('tr'); col = 0; }
+      }
+      if (col > 0) {
+        for (; col < 7; col++) { tr.appendChild(el('td')); }
+        table.appendChild(tr);
+      }
+      wrap.appendChild(table);
+    });
+    if (!any) { return el('p', { text: spec }); }
+    var box = el('div');
+    box.appendChild(wrap);
+    box.appendChild(el('div', { 'class': 'cal-legend' }, [
+      el('span', { 'class': 'sw-hol' }), 'Festivo',
+      el('span', { 'class': 'sw-we' }), 'Sábado y domingo'
+    ]));
+    return box;
+  }
+
+  function renderText(text, container) {
+    each(String(text || '').split(/\n\s*\n/), function (par) {
+      par = par.trim();
+      if (!par) { return; }
+      var m = /^\[calendario\]\s*([\s\S]*)$/.exec(par);
+      container.appendChild(m ? renderCalendars(m[1]) : el('p', { text: par }));
+    });
+  }
+
+  function ctxBlock(c) {
+    var short = c.text.length < 60 && c.text.indexOf('\n') < 0;
+    var box = el('div', { 'class': 'ctx' + (short ? ' short' : '') });
+    if (!short) { box.appendChild(el('div', { 'class': 'ctx-label', text: 'Supuesto' })); }
+    renderText(c.text, box);
+    return box;
+  }
+
+  /* =====================================================================
+   * Sesión de preguntas (un test o el repaso de falladas)
+   * ===================================================================== */
+
+  function startSession(key, qs, mode) {
+    var saved = lsGet(key, null) || {};
+    state.session = {
+      key: key, qs: qs, mode: mode,
+      sel: saved.sel || {}, done: saved.done || {}, removed: {},
+      cards: {}, summaryEl: null, progressEl: null
+    };
+    return state.session;
+  }
+
+  function saveSession() {
+    var s = state.session;
+    if (s) { lsSet(s.key, { sel: s.sel, done: s.done }); }
+  }
+
+  function questionCard(q, s) {
+    var root = el('div', { 'class': 'q', id: 'q-' + q.id });
+    var status = el('span', { 'class': 'q-status' });
+    var head = el('div', { 'class': 'q-head' }, [el('span', { 'class': 'q-num', text: q.label })]);
+    var tag = el('span', { 'class': 'q-tag hidden' });
+    head.appendChild(tag);
+    head.appendChild(status);
+    root.appendChild(head);
+
+    if (s.mode === 'failed') {
+      if (q.ctx.length) {
+        var tbox = el('div', { 'class': 'ctx-toggle-box' });
+        tbox.appendChild(el('button', { type: 'button', 'class': 'btn ghost small', 'data-act': 'ctx' }, 'Ver enunciado del supuesto'));
+        each(q.ctx, function (c) { tbox.appendChild(ctxBlock(c)); });
+        root.appendChild(tbox);
+      }
+    }
+    root.appendChild(el('div', { 'class': 'q-text', text: q.text }));
+
+    var optsBox = el('div', { 'class': 'opts' });
+    var labels = {};
+    each(q.options, function (o) {
+      var input = el('input', { type: 'radio', name: 'r-' + q.id, value: o.letter, 'data-qid': q.id });
+      var lab = el('label', { 'class': 'opt' }, [
+        input,
+        el('span', { 'class': 'opt-letter', text: o.letter }),
+        el('span', { 'class': 'opt-text', text: o.text })
+      ]);
+      labels[o.letter] = { label: lab, input: input };
+      optsBox.appendChild(lab);
+    });
+    root.appendChild(optsBox);
+
+    var foot = el('div', { 'class': 'q-foot' });
+    var checkBtn = el('button', { type: 'button', 'class': 'btn small', 'data-act': 'check', 'data-arg': q.id }, 'Corregir');
+    foot.appendChild(checkBtn);
+    var hint = el('span', { 'class': 'q-hint hidden', text: 'Elige una respuesta' });
+    foot.appendChild(hint);
+    var masterBtn = null;
+    if (s.mode === 'failed') {
+      masterBtn = el('button', { type: 'button', 'class': 'btn small secondary', 'data-act': 'master', 'data-arg': q.id }, 'Ya la domino: quitar de falladas');
+      foot.appendChild(masterBtn);
+    }
+    root.appendChild(foot);
+    var feedback = el('div', { 'class': 'q-feedback' });
+    root.appendChild(feedback);
+
+    s.cards[q.id] = {
+      root: root, labels: labels, status: status, checkBtn: checkBtn, hint: hint,
+      feedback: feedback, tag: tag, masterBtn: masterBtn
+    };
+    return root;
+  }
+
+  function refreshTag(q) {
+    var c = state.session && state.session.cards[q.id];
+    if (!c || state.session.mode !== 'test') { return; }
+    var e = Failed.map[q.id];
+    if (e && e.estado === 'activa') {
+      c.tag.textContent = 'En falladas' + (e.veces > 1 ? ' ×' + e.veces : '');
+      setClass(c.tag, 'hidden', false);
+    } else {
+      setClass(c.tag, 'hidden', true);
+    }
+  }
+
+  function refreshSelection(q) {
+    var s = state.session;
+    var c = s.cards[q.id];
+    for (var letter in c.labels) {
+      if (c.labels.hasOwnProperty(letter)) {
+        var on = s.sel[q.id] === letter;
+        c.labels[letter].input.checked = on;
+        setClass(c.labels[letter].label, 'selected', on && !s.done[q.id]);
+      }
+    }
+  }
+
+  function resultOf(q) {
+    var s = state.session;
+    if (!s.done[q.id]) { return null; }
+    if (!q.answer) { return 'na'; }
+    if (!s.sel[q.id]) { return 'blank'; }
+    return s.sel[q.id] === q.answer ? 'ok' : 'ko';
+  }
+
+  function optionText(q, letter) {
+    for (var i = 0; i < q.options.length; i++) {
+      if (q.options[i].letter === letter) { return q.options[i].text; }
+    }
+    return '';
+  }
+
+  function showResult(q) {
+    var s = state.session;
+    var c = s.cards[q.id];
+    var res = resultOf(q);
+    setClass(c.root, 'done', !!res);
+    for (var letter in c.labels) {
+      if (c.labels.hasOwnProperty(letter)) {
+        var lab = c.labels[letter];
+        lab.input.disabled = !!res;
+        setClass(lab.label, 'is-correct', !!res && letter === q.answer);
+        setClass(lab.label, 'is-wrong', !!res && letter === s.sel[q.id] && letter !== q.answer);
+      }
+    }
+    refreshSelection(q);
+    setClass(c.checkBtn, 'hidden', !!res);
+    setClass(c.hint, 'hidden', true);
+    clearNode(c.feedback);
+    c.status.className = 'q-status' + (res ? ' ' + res : '');
+    c.status.textContent = res ? { ok: 'Correcta', ko: 'Incorrecta', blank: 'Sin contestar', na: 'Anulada' }[res] : '';
+    if (!res) { return; }
+    if (res === 'na') {
+      c.feedback.appendChild(el('div', { 'class': 'muted', text: 'Esta pregunta no tiene una respuesta válida en las soluciones (anulada). No cuenta en la nota.' }));
+    } else if (res !== 'ok') {
+      c.feedback.appendChild(el('div', { 'class': 'q-answer' }, [
+        'Respuesta correcta: ', el('b', { text: q.answer + ') ' }), optionText(q, q.answer)
+      ]));
+    }
+    if (q.explanation) { c.feedback.appendChild(el('div', { 'class': 'q-expl', text: q.explanation })); }
+  }
+
+  function refreshMaster(q) {
+    var s = state.session;
+    var c = s.cards[q.id];
+    if (!c || !c.masterBtn) { return; }
+    var removed = !Failed.isActive(q.id);
+    setClass(c.root, 'mastered', removed);
+    c.masterBtn.setAttribute('data-act', removed ? 'restore' : 'master');
+    c.masterBtn.textContent = removed ? 'Deshacer: volver a falladas' : 'Ya la domino: quitar de falladas';
+  }
+
+  // Corrige una pregunta. Devuelve true si se ha corregido.
+  function checkQuestion(qid, fromAll) {
+    var s = state.session;
+    var q = state.bank.questions[qid];
+    if (!s || !q || s.done[qid]) { return false; }
+    if (!s.sel[qid] && !fromAll) {
+      setClass(s.cards[qid].hint, 'hidden', false);
+      return false;
+    }
+    s.done[qid] = true;
+    if (s.sel[qid] && q.answer && s.sel[qid] !== q.answer) { Failed.fail(qid); }
+    showResult(q);
+    refreshTag(q);
+    refreshMaster(q);
+    return true;
+  }
+
+  function counts() {
+    var s = state.session;
+    var r = { total: 0, answered: 0, done: 0, ok: 0, ko: 0, blank: 0, nul: 0 };
+    each(s.qs, function (q) {
+      if (q.answer) { r.total++; }
+      if (s.sel[q.id]) { r.answered++; }
+      var res = resultOf(q);
+      if (res) { r.done++; }
+      if (res === 'ok') { r.ok++; } else if (res === 'ko') { r.ko++; } else if (res === 'blank') { r.blank++; } else if (res === 'na') { r.nul++; }
+    });
+    return r;
+  }
+
+  function updateProgress() {
+    var s = state.session;
+    if (!s || !s.progressEl) { return; }
+    var c = counts();
+    var txt = 'Contestadas ' + c.answered + ' de ' + s.qs.length;
+    if (c.done) { txt += ' · ✓ ' + c.ok + ' · ✗ ' + c.ko; }
+    s.progressEl.textContent = txt;
+    var allDone = c.done === s.qs.length && s.qs.length > 0;
+    each(s.checkAllBtns, function (b) { b.disabled = allDone; });
+    renderSummary();
+  }
+
+  function renderSummary() {
+    var s = state.session;
+    var box = s.summaryEl;
+    if (!box) { return; }
+    clearNode(box);
+    var c = counts();
+    if (!s.qs.length || c.done < s.qs.length) { return; }
+    var pct = c.total ? Math.round(c.ok * 100 / c.total) : 0;
+    box.appendChild(el('h2', { text: 'Resultado: ' + c.ok + ' de ' + c.total + ' (' + pct + ' %)' }));
+    var stats = el('div', { 'class': 'stats' }, [
+      el('div', { 'class': 'stat ok' }, [el('b', { text: String(c.ok) }), el('span', { text: 'Aciertos' })]),
+      el('div', { 'class': 'stat ko' }, [el('b', { text: String(c.ko) }), el('span', { text: 'Fallos' })]),
+      el('div', { 'class': 'stat blank' }, [el('b', { text: String(c.blank) }), el('span', { text: 'Sin contestar' })])
+    ]);
+    if (c.nul) { stats.appendChild(el('div', { 'class': 'stat' }, [el('b', { text: String(c.nul) }), el('span', { text: 'Anuladas' })])); }
+    box.appendChild(stats);
+    if (s.mode === 'test') {
+      box.appendChild(el('p', { 'class': 'meta', text: c.ko ? 'Las preguntas falladas se han añadido a "Preguntas falladas".' : '¡Ninguna pregunta fallada!' }));
+    } else {
+      var removable = 0;
+      each(s.qs, function (q) { if (resultOf(q) === 'ok' && Failed.isActive(q.id)) { removable++; } });
+      if (removable) {
+        box.appendChild(el('div', { 'class': 'btn-row' }, el('button', { type: 'button', 'class': 'btn', 'data-act': 'master-correct' },
+          'Quitar de falladas las ' + plural(removable, 'acertada', 'acertadas'))));
+      }
+    }
+    box.appendChild(el('div', { 'class': 'btn-row' }, el('button', { type: 'button', 'class': 'btn secondary', 'data-act': 'reset' }, 'Volver a empezar')));
+  }
+
+  function checkAll() {
+    var s = state.session;
+    if (!s) { return; }
+    each(s.qs, function (q) { checkQuestion(q.id, true); });
+    saveSession();
+    updateProgress();
+    Failed.flush();
+    if (s.mode === 'test') {
+      var c = counts();
+      lsSet('res:' + state.user.email + ':' + s.testId, { ok: c.ok, total: c.total, at: nowStr() });
+    }
+    if (s.summaryEl) { window.scrollTo(0, Math.max(0, s.summaryEl.getBoundingClientRect().top + (window.pageYOffset || 0) - 70)); }
+  }
+
+  function resetSession() {
+    var s = state.session;
+    if (!s) { return; }
+    lsDel(s.key);
+    route();
+  }
+
+  function sessionToolbar(s) {
+    var btn = el('button', { type: 'button', 'class': 'btn', 'data-act': 'check-all' }, 'Corregir todas');
+    var reset = el('button', { type: 'button', 'class': 'btn secondary', 'data-act': 'reset' }, 'Reiniciar');
+    var bottomBtn = el('button', { type: 'button', 'class': 'btn small', 'data-act': 'check-all' }, 'Corregir todas');
+    s.checkAllBtns = [btn, bottomBtn];
+    s.progressEl = el('span', { 'class': 'progress' });
+    return {
+      top: el('div', { 'class': 'toolbar' }, [btn, reset]),
+      bottom: el('div', { 'class': 'bottombar' }, [s.progressEl, bottomBtn])
+    };
+  }
+
+  function finishSessionRender(s) {
+    each(s.qs, function (q) {
+      refreshSelection(q);
+      showResult(q);
+      refreshTag(q);
+      refreshMaster(q);
+    });
+    updateProgress();
+  }
+
+  /* ---------- Vista de test ---------- */
+
+  function viewTest(main, id) {
+    var t = state.bank.tests[id];
+    if (!t) { main.appendChild(el('p', { 'class': 'empty', text: 'No existe este test.' })); return; }
+    markActiveNav('t:' + id, t.path);
+    var s = startSession('st:' + state.user.email + ':' + id, t.questions, 'test');
+    s.testId = id;
+
+    main.appendChild(crumbs(t.path, null));
+    var head = el('div', { 'class': 'test-head' }, [el('h1', { text: t.name })]);
+    if (t.title) { head.appendChild(el('div', { 'class': 'subtitle', text: t.title })); }
+    if (t.subtitle) { head.appendChild(el('div', { 'class': 'subtitle' }, el('i', { text: t.subtitle }))); }
+    head.appendChild(el('div', { 'class': 'meta', text: plural(t.questions.length, 'pregunta', 'preguntas') }));
+    main.appendChild(head);
+
+    var bars = sessionToolbar(s);
+    main.appendChild(bars.top);
+    s.summaryEl = el('div', { 'class': 'summary' });
+    main.appendChild(s.summaryEl);
+
+    each(t.items, function (it) {
+      main.appendChild(it.kind === 'ctx' ? ctxBlock(it) : questionCard(it, s));
+    });
+    if (!t.questions.length) { main.appendChild(el('p', { 'class': 'empty', text: 'Este test no tiene preguntas.' })); }
+    main.appendChild(bars.bottom);
+    finishSessionRender(s);
+  }
+
+  /* ---------- Vista de preguntas falladas ---------- */
+
+  function viewFailed(main, filter) {
+    markActiveNav('falladas', null);
+    var all = Failed.activeQuestions();
+    var qs = [];
+    each(all, function (q) {
+      if (!filter || q.test.path === filter || q.test.path.indexOf(filter + '/') === 0) { qs.push(q); }
+    });
+    // las que se acaban de quitar en esta visita siguen visibles (para poder deshacer)
+    var keep = state.failedKeep;
+    each(keep, function (id) {
+      var q = state.bank.questions[id];
+      if (q && !Failed.isActive(id) && (!filter || q.test.path === filter || q.test.path.indexOf(filter + '/') === 0)) { qs.push(q); }
+    });
+    qs.sort(function (a, b) { return a.idx - b.idx; });
+
+    main.appendChild(crumbs('', 'Preguntas falladas'));
+    main.appendChild(el('h1', { text: 'Preguntas falladas' }));
+    main.appendChild(el('p', { 'class': 'subtitle', text: 'Las preguntas que fallas se añaden aquí automáticamente. Cuando ya domines una, quítala de la lista.' }));
+    errorBanner(main);
+
+    // filtro por carpeta
+    var countBy = {};
+    each(all, function (q) {
+      var parts = q.test.path ? q.test.path.split('/') : [];
+      for (var i = 1; i <= parts.length; i++) {
+        var p = parts.slice(0, i).join('/');
+        countBy[p] = (countBy[p] || 0) + 1;
+      }
+    });
+    var sel = el('select', { 'data-filter': '1', 'aria-label': 'Filtrar por carpeta' });
+    sel.appendChild(el('option', { value: '' }, 'Todas las carpetas (' + all.length + ')'));
+    function addOpts(folder, depth) {
+      each(folder.folders, function (f) {
+        if (!countBy[f.path]) { return; }
+        var o = el('option', { value: f.path }, new Array(depth + 1).join('   ') + f.name + ' (' + countBy[f.path] + ')');
+        if (f.path === filter) { o.selected = true; }
+        sel.appendChild(o);
+        addOpts(f, depth + 1);
+      });
+    }
+    addOpts(state.bank.root, 0);
+    if (filter && !countBy[filter]) {
+      var o2 = el('option', { value: filter }, filter + ' (0)');
+      o2.selected = true;
+      sel.appendChild(o2);
+    }
+    main.appendChild(el('div', { 'class': 'toolbar' }, sel));
+
+    if (!qs.length) {
+      main.appendChild(el('div', { 'class': 'empty' }, [
+        el('p', { text: all.length ? 'No hay preguntas falladas en esta carpeta.' : 'No tienes preguntas falladas. ¡Buen trabajo!' })
+      ]));
+      return;
+    }
+
+    var s = startSession('st:' + state.user.email + ':falladas', qs, 'failed');
+    var bars = sessionToolbar(s);
+    main.appendChild(bars.top);
+    s.summaryEl = el('div', { 'class': 'summary' });
+    main.appendChild(s.summaryEl);
+
+    var lastTest = null;
+    each(qs, function (q) {
+      if (q.test !== lastTest) {
+        lastTest = q.test;
+        main.appendChild(el('h3', { 'class': 'group-title' }, el('a', { href: '#/t/' + q.test.id }, q.test.path + ' › ' + q.test.name)));
+      }
+      var card = questionCard(q, s);
+      var e = Failed.map[q.id];
+      if (e) {
+        card.insertBefore(el('div', { 'class': 'q-src', text: 'Fallada ' + plural(e.veces, 'vez', 'veces') + ' · última: ' + fmtDate(e.ultima) }), card.childNodes[1]);
+      }
+      main.appendChild(card);
+    });
+    main.appendChild(bars.bottom);
+    finishSessionRender(s);
+  }
+
+  function setMastered(qid, mastered) {
+    var s = state.session;
+    if (mastered) {
+      Failed.master(qid);
+      if (state.failedKeep.indexOf(qid) < 0) { state.failedKeep.push(qid); }
+    } else {
+      Failed.restore(qid);
+    }
+    var q = state.bank.questions[qid];
+    if (q) { refreshMaster(q); }
+    Failed.flush();
+    updateProgress();
+  }
+
+  /* ---------- Administración ---------- */
+
+  function viewAdmin(main) {
+    markActiveNav('admin', null);
+    main.appendChild(crumbs('', 'Administración'));
+    main.appendChild(el('h1', { text: 'Administración' }));
+
+    var id = sheetId();
+    var st = el('div', { 'class': 'panel' });
+    st.appendChild(el('h2', { text: 'Estado' }));
+    st.appendChild(el('p', { 'class': 'kv' }, [el('b', { text: 'Cuenta' }), state.user.email]));
+    var sheetLine = el('p', { 'class': 'kv' }, [el('b', { text: 'Hoja de cálculo' })]);
+    if (DEMO) { sheetLine.appendChild(document.createTextNode('modo demo (build/preguntas.json)')); }
+    else if (id) {
+      sheetLine.appendChild(el('a', { href: 'https://docs.google.com/spreadsheets/d/' + enc(id) + '/edit', target: '_blank', rel: 'noopener' }, id));
+      if (lsGet('sheetIdLocal', '')) {
+        sheetLine.appendChild(el('span', { 'class': 'muted', text: ' (guardada solo en este dispositivo) ' }));
+        sheetLine.appendChild(el('button', { type: 'button', 'class': 'btn ghost small', 'data-act': 'forget-sheet' }, 'Olvidar'));
+      }
+    } else { sheetLine.appendChild(el('span', { 'class': 'muted', text: 'sin configurar' })); }
+    st.appendChild(sheetLine);
+    if (state.bank) {
+      st.appendChild(el('p', { 'class': 'kv' }, [el('b', { text: 'Preguntas' }),
+        plural(state.bank.testList.length, 'test', 'tests') + ' · ' + plural(state.bank.qList.length, 'pregunta', 'preguntas')]));
+    }
+    if (state.loadError) { st.appendChild(el('div', { 'class': 'banner error', text: state.loadError })); }
+    if (!DEMO && id) {
+      st.appendChild(el('div', { 'class': 'btn-row' }, el('button', { type: 'button', 'class': 'btn secondary', 'data-act': 'reload-bank' }, 'Recargar preguntas desde la hoja')));
+    }
+    main.appendChild(st);
+
+    if (!id && !DEMO) {
+      main.appendChild(el('div', { 'class': 'banner' },
+        'Primer uso: genera build/preguntas.json con tools/parse_pdfs.py, selecciónalo abajo y pulsa "Crear hoja nueva". ' +
+        'Después copia el ID en SPREADSHEET_ID (js/config.js) y comparte la hoja con la otra cuenta como Editor.'));
+    }
+
+    var imp = el('div', { 'class': 'panel' });
+    imp.appendChild(el('h2', { text: 'Importar preguntas' }));
+    imp.appendChild(el('p', { text: 'Selecciona el fichero build/preguntas.json generado a partir de los PDFs con tools/parse_pdfs.py. ' +
+      'Reemplazar las preguntas no borra las preguntas falladas.' }));
+    var input = el('input', { type: 'file', accept: '.json,application/json', id: 'importFile' });
+    imp.appendChild(input);
+    var info = el('div', { 'class': 'log', id: 'importInfo' });
+    imp.appendChild(info);
+    var row = el('div', { 'class': 'btn-row' });
+    row.appendChild(el('button', { type: 'button', 'class': 'btn is-disabled', 'data-act': 'create-sheet', id: 'btnCreate', disabled: true }, 'Crear hoja nueva con estas preguntas'));
+    if (id) {
+      row.appendChild(el('button', { type: 'button', 'class': 'btn danger is-disabled', 'data-act': 'replace-sheet', id: 'btnReplace', disabled: true }, 'Reemplazar las preguntas de la hoja actual'));
+    }
+    imp.appendChild(row);
+    imp.appendChild(el('div', { 'class': 'log', id: 'importLog' }));
+    if (DEMO) {
+      input.disabled = true;
+      info.textContent = 'No disponible en modo demo.';
+    }
+    main.appendChild(imp);
+
+    var dev = el('div', { 'class': 'panel' });
+    dev.appendChild(el('h2', { text: 'Este dispositivo' }));
+    dev.appendChild(el('p', { text: 'Las respuestas que estás contestando se guardan en el dispositivo para no perderlas al recargar la página.' }));
+    dev.appendChild(el('button', { type: 'button', 'class': 'btn secondary', 'data-act': 'clear-local' }, 'Borrar respuestas en curso de este dispositivo'));
+    main.appendChild(dev);
+  }
+
+  var importRows = null;
+
+  function onImportFile(input) {
+    var info = $('importInfo');
+    importRows = null;
+    setImportButtons(false);
+    var file = input.files && input.files[0];
+    if (!file) { return; }
+    var reader = new FileReader();
+    reader.onload = function () {
+      try {
+        var rows = jsonToRows(JSON.parse(reader.result));
+        var b = buildBank(rows);
+        importRows = rows;
+        info.textContent = 'Fichero válido: ' + plural(b.testList.length, 'test', 'tests') + ', ' +
+          plural(b.qList.length, 'pregunta', 'preguntas') + ' (' + rows.length + ' filas).';
+        setImportButtons(true);
+      } catch (e) {
+        info.textContent = 'Fichero no válido: ' + e.message;
+      }
+    };
+    reader.onerror = function () { info.textContent = 'No se ha podido leer el fichero.'; };
+    reader.readAsText(file, 'utf-8');
+  }
+
+  function setImportButtons(on) {
+    each(['btnCreate', 'btnReplace'], function (bid) {
+      var b = $(bid);
+      if (b) { b.disabled = !on; setClass(b, 'is-disabled', !on); }
+    });
+  }
+
+  function importLog(msg) {
+    var l = $('importLog');
+    if (l) { l.textContent = msg; }
+  }
+
+  function sheetProps(title, rows) {
+    return { properties: { title: title, gridProperties: { rowCount: rows, columnCount: 10, frozenRowCount: 1 } } };
+  }
+
+  function writeBankValues(id, rows) {
+    return api('POST', SHEETS_API + '/' + enc(id) + '/values:batchUpdate', {
+      valueInputOption: 'RAW',
+      data: [{ range: BANK_SHEET + '!A1', values: [BANK_HEADER].concat(rows) }]
+    });
+  }
+
+  function createSheet(rows) {
+    var body = {
+      properties: { title: (CFG.APP_TITLE || 'Test DFG') + ' - preguntas', locale: 'es_ES' },
+      sheets: [sheetProps(BANK_SHEET, rows.length + 50), sheetProps(FAIL_SHEET, 200)]
+    };
+    var newId;
+    return api('POST', SHEETS_API, body).then(function (ss) {
+      newId = ss.spreadsheetId;
+      importLog('Hoja creada. Escribiendo ' + rows.length + ' filas…');
+      return writeBankValues(newId, rows);
+    }).then(function () {
+      return api('PUT', valuesUrl(newId, FAIL_SHEET + '!A1:J1') + '?valueInputOption=RAW', { values: [FAIL_HEADER] });
+    }).then(function () { return newId; });
+  }
+
+  function replaceSheet(id, rows) {
+    var hadFailed = true;
+    return api('GET', SHEETS_API + '/' + enc(id) + '?fields=sheets.properties').then(function (ss) {
+      var props = {};
+      each((ss && ss.sheets) || [], function (sh) { props[sh.properties.title] = sh.properties; });
+      var reqs = [];
+      if (props[BANK_SHEET]) {
+        var cur = (props[BANK_SHEET].gridProperties || {}).rowCount || 0;
+        reqs.push({
+          updateSheetProperties: {
+            properties: { sheetId: props[BANK_SHEET].sheetId, gridProperties: { rowCount: Math.max(cur, rows.length + 50) } },
+            fields: 'gridProperties.rowCount'
+          }
+        });
+      } else {
+        reqs.push({ addSheet: sheetProps(BANK_SHEET, rows.length + 50) });
+      }
+      if (!props[FAIL_SHEET]) {
+        hadFailed = false;
+        reqs.push({ addSheet: sheetProps(FAIL_SHEET, 200) });
+      }
+      return api('POST', SHEETS_API + '/' + enc(id) + ':batchUpdate', { requests: reqs });
+    }).then(function () {
+      importLog('Borrando las preguntas anteriores…');
+      return api('POST', valuesUrl(id, BANK_SHEET + '!A:J') + ':clear', {});
+    }).then(function () {
+      importLog('Escribiendo ' + rows.length + ' filas…');
+      return writeBankValues(id, rows);
+    }).then(function () {
+      if (!hadFailed) {
+        return api('PUT', valuesUrl(id, FAIL_SHEET + '!A1:J1') + '?valueInputOption=RAW', { values: [FAIL_HEADER] });
+      }
+    });
+  }
+
+  function doCreateSheet() {
+    if (!importRows) { return; }
+    setImportButtons(false);
+    importLog('Creando la hoja de cálculo…');
+    createSheet(importRows).then(function (newId) {
+      lsSet('sheetIdLocal', newId);
+      ssDel('bank:' + newId);
+      importLog('Hoja creada.\n\nID: ' + newId + '\n\nPasos siguientes:\n' +
+        '1. Pon este ID en SPREADSHEET_ID dentro de js/config.js y publica el cambio.\n' +
+        '2. Abre la hoja en Google Drive y compártela como Editor con la otra cuenta autorizada.\n\n' +
+        'Mientras tanto, este dispositivo ya usa la hoja nueva. Recargando…');
+      setTimeout(function () { location.hash = '#/'; location.reload(); }, 2500);
+    }, function (err) {
+      setImportButtons(true);
+      importLog('Error al crear la hoja: ' + err.message);
+    });
+  }
+
+  function doReplaceSheet() {
+    var id = sheetId();
+    if (!importRows || !id) { return; }
+    if (!window.confirm('Se sustituirán todas las preguntas de la hoja por las del fichero. Las preguntas falladas se conservan. ¿Continuar?')) { return; }
+    setImportButtons(false);
+    importLog('Preparando la hoja…');
+    replaceSheet(id, importRows).then(function () {
+      ssDel('bank:' + id);
+      importLog('Preguntas reemplazadas. Recargando…');
+      setTimeout(function () { location.reload(); }, 1200);
+    }, function (err) {
+      setImportButtons(true);
+      importLog('Error al reemplazar las preguntas: ' + err.message);
+    });
+  }
+
+  function clearLocalAnswers() {
+    if (!window.confirm('¿Borrar las respuestas en curso y los últimos resultados guardados en este dispositivo?')) { return; }
+    var toDel = [];
+    try {
+      for (var i = 0; i < localStorage.length; i++) {
+        var k = localStorage.key(i);
+        if (/^tdfg:(st|res):/.test(k)) { toDel.push(k); }
+      }
+      each(toDel, function (k) { localStorage.removeItem(k); });
+    } catch (e) { /* ignorar */ }
+    for (var mk in memStore) {
+      if (memStore.hasOwnProperty(mk) && /tdfg:(st|res):/.test(mk)) { delete memStore[mk]; }
+    }
+    route();
+  }
+
+  function logout() {
+    revokeToken();
+    Auth.clear();
+    lsDel('email');
+    try { sessionStorage.clear(); } catch (e) { /* ignorar */ }
+    state.user = null;
+    state.bank = null;
+    history.replaceState(null, document.title, location.pathname + location.search);
+    showScreen('login', { note: 'Has cerrado la sesión.' });
+  }
+
+  /* =====================================================================
+   * Eventos
+   * ===================================================================== */
+
+  function bindEvents() {
+    document.addEventListener('click', function (ev) {
+      var t = closestAttr(ev.target, 'data-act');
+      if (!t || t.disabled) { return; }
+      var act = t.getAttribute('data-act');
+      var arg = t.getAttribute('data-arg');
+      switch (act) {
+        case 'login': Auth.start(false, false); break;
+        case 'login-other': Auth.start(false, true); break;
+        case 'logout': logout(); break;
+        case 'reload-page': location.reload(); break;
+        case 'menu': document.body.classList.toggle('nav-open'); break;
+        case 'menu-close': closeMenu(); break;
+        case 'toggle': toggleFolder(arg); break;
+        case 'check':
+          if (checkQuestion(arg, false)) { saveSession(); updateProgress(); Failed.flush(); }
+          break;
+        case 'check-all': checkAll(); break;
+        case 'reset': resetSession(); break;
+        case 'master': setMastered(arg, true); break;
+        case 'restore': setMastered(arg, false); break;
+        case 'master-correct':
+          if (state.session) {
+            each(state.session.qs, function (q) {
+              if (resultOf(q) === 'ok' && Failed.isActive(q.id)) { setMastered(q.id, true); }
+            });
+          }
+          break;
+        case 'ctx': setClass(t.parentNode, 'open', !hasClass(t.parentNode, 'open'));
+          t.textContent = hasClass(t.parentNode, 'open') ? 'Ocultar enunciado del supuesto' : 'Ver enunciado del supuesto';
+          break;
+        case 'retry-sync': Failed.flush(); break;
+        case 'reload-bank': ssDel('bank:' + sheetId()); location.reload(); break;
+        case 'create-sheet': doCreateSheet(); break;
+        case 'replace-sheet': doReplaceSheet(); break;
+        case 'forget-sheet': lsDel('sheetIdLocal'); location.reload(); break;
+        case 'clear-local': clearLocalAnswers(); break;
+      }
+    });
+
+    document.addEventListener('change', function (ev) {
+      var t = ev.target;
+      if (!t) { return; }
+      var qid = t.getAttribute && t.getAttribute('data-qid');
+      if (qid && t.type === 'radio' && state.session && !state.session.done[qid]) {
+        state.session.sel[qid] = t.value;
+        var q = state.bank.questions[qid];
+        if (q) { refreshSelection(q); setClass(state.session.cards[qid].hint, 'hidden', true); }
+        saveSession();
+        updateProgress();
+      } else if (t.getAttribute && t.getAttribute('data-filter')) {
+        location.hash = '#/falladas' + (t.value ? '/' + enc(t.value) : '');
+      } else if (t.id === 'importFile') {
+        onImportFile(t);
+      }
+    });
+
+    window.addEventListener('hashchange', route);
+    window.addEventListener('online', function () { Failed.flush(); });
+  }
+
+  document.addEventListener('DOMContentLoaded', init);
+})();

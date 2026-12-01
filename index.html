@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://sheets.googleapis.com https://www.googleapis.com https://oauth2.googleapis.com; object-src 'none'; base-uri 'none'">
+  <title>Test DFG</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body class="state-screen">
+  <div id="screen" class="screen">
+    <div class="screen-box"><div class="spinner"></div><p>Cargando…</p></div>
+  </div>
+
+  <header id="topbar" class="topbar">
+    <button type="button" class="icon-btn menu-btn" data-act="menu" aria-label="Abrir menú">
+      <span class="burger"></span>
+    </button>
+    <a href="#/" class="brand" id="brand">Test DFG</a>
+    <span id="sync" class="sync"></span>
+    <span id="userBox" class="user-box"></span>
+  </header>
+
+  <div id="layout" class="layout">
+    <nav id="sidebar" class="sidebar" aria-label="Temario"></nav>
+    <div id="overlay" class="overlay" data-act="menu-close"></div>
+    <main id="main" class="main"></main>
+  </div>
+
+  <script src="js/config.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
