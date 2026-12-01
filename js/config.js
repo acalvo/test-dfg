@@ -7,7 +7,7 @@ var CONFIG = {
   // ID de la hoja de cálculo con las preguntas (lo muestra la pantalla
   // "Administración" al crearla). Es la parte de la URL de la hoja entre
   // "/d/" y "/edit". No es secreto: el acceso lo controla Google.
-  SPREADSHEET_ID: '',
+  SPREADSHEET_ID: '1JPGKiR9zWESJoALImI9RmOUww9SAc-oZl8HTnCI8ul0',
 
   // Únicas cuentas que pueden usar la web, como hash SHA-256 del correo en
   // minúsculas (para no publicar las direcciones). Para añadir una cuenta:
