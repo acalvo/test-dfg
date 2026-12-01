@@ -199,7 +199,8 @@
     },
 
     // silent=true intenta renovar la sesión sin mostrar nada (prompt=none)
-    start: function (silent, forceChooser) {
+    // forceConsent=true vuelve a mostrar la pantalla de permisos de Google
+    start: function (silent, forceChooser, forceConsent) {
       if (silent && Date.now() - lsGet('silentAt', 0) < 30000) { silent = false; } // evita bucles
       if (silent) { lsSet('silentAt', Date.now()); }
       var st = randomToken();
@@ -215,6 +216,7 @@
         include_granted_scopes: 'true'
       };
       if (silent) { p.prompt = 'none'; }
+      else if (forceConsent) { p.prompt = 'consent'; }
       else if (forceChooser) { p.prompt = 'select_account'; }
       var hint = lsGet('email', '');
       if (hint && !forceChooser) { p.login_hint = hint; }
@@ -235,7 +237,7 @@
       if (!expected || p.state !== expected) { return { error: 'state' }; }
       if (p.error) { return { error: p.error }; }
       var secs = parseInt(p.expires_in, 10) || 3600;
-      lsSet('token', { v: p.access_token, exp: Date.now() + secs * 1000 });
+      lsSet('token', { v: p.access_token, exp: Date.now() + secs * 1000, scope: p.scope || '' });
       lsDel('silentAt');
       return { ok: true };
     },
@@ -244,6 +246,14 @@
       var t = lsGet('token', null);
       if (!t || !t.v || Date.now() > t.exp - 60000) { return null; }
       return t.v;
+    },
+
+    // Google permite desmarcar permisos en su pantalla de consentimiento: comprueba
+    // que se ha concedido el de Hojas de cálculo (si Google no lo indica, se asume que sí).
+    hasSheetsScope: function () {
+      var t = lsGet('token', null);
+      if (!t || !t.scope) { return true; }
+      return /(^|\s)https:\/\/www\.googleapis\.com\/auth\/spreadsheets(\s|$)/.test(t.scope);
     },
 
     clear: function () {
@@ -261,6 +271,10 @@
       if (err.status === 401) {
         Auth.clear();
         return Auth.start(true);
+      }
+      if (err.status === 403 && /insufficient authentication scopes|insufficientPermissions|ACCESS_TOKEN_SCOPE_INSUFFICIENT/i.test(err.message)) {
+        showScreen('scope');
+        return NEVER;
       }
       throw err;
     });
@@ -706,6 +720,8 @@
       return;
     }
 
+    if (!Auth.hasSheetsScope()) { showScreen('scope'); return; }
+
     showScreen('loading', { text: 'Comprobando la cuenta…' });
     loadUser().then(function (u) {
       if (!u.verified || !isAllowed(u.email)) {
@@ -753,6 +769,11 @@
       if (o.error) { box.appendChild(el('p', { 'class': 'error', text: o.error })); }
       if (o.note) { box.appendChild(el('p', { text: o.note })); }
       box.appendChild(el('button', { type: 'button', 'class': 'btn', 'data-act': 'login' }, 'Entrar con Google'));
+    } else if (kind === 'scope') {
+      box.appendChild(el('h1', { text: 'Falta un permiso' }));
+      box.appendChild(el('p', { text: 'Google no ha dado permiso a la web para usar Hojas de cálculo, que es donde están las preguntas.' }));
+      box.appendChild(el('p', { text: 'Pulsa el botón y, en la pantalla de Google, marca la casilla de «Ver, editar, crear y eliminar todas tus hojas de cálculo de Google» antes de pulsar Continuar.' }));
+      box.appendChild(el('button', { type: 'button', 'class': 'btn', 'data-act': 'login-consent' }, 'Dar el permiso'));
     } else if (kind === 'denied') {
       box.appendChild(el('h1', { text: 'Acceso denegado' }));
       box.appendChild(el('p', { text: 'La cuenta ' + (o.email || '') + ' no tiene permiso para usar esta web.' }));
@@ -1668,6 +1689,7 @@
       switch (act) {
         case 'login': Auth.start(false, false); break;
         case 'login-other': Auth.start(false, true); break;
+        case 'login-consent': Auth.start(false, false, true); break;
         case 'logout': logout(); break;
         case 'reload-page': location.reload(); break;
         case 'menu': document.body.classList.toggle('nav-open'); break;
