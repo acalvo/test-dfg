@@ -504,7 +504,7 @@
         map[id] = {
           row: DEMO ? null : i + 2,
           estado: String(r[5] || 'activa'),
-          veces: parseInt(r[6], 10) || 1,
+          veces: isNaN(parseInt(r[6], 10)) ? 1 : parseInt(r[6], 10),
           primera: String(r[7] || ''),
           ultima: String(r[8] || '')
         };
@@ -520,6 +520,10 @@
         if (!e) { e = Failed.map[op.id] = { row: null, estado: 'activa', veces: 0, primera: op.at, ultima: op.at }; }
         e.veces += 1;
         e.ultima = op.at;
+        e.estado = 'activa';
+      } else if (op.t === 'add') {
+        // acertada, pero la persona quiere repasarla: entra en la lista sin contar como fallo
+        if (!e) { e = Failed.map[op.id] = { row: null, estado: 'activa', veces: 0, primera: op.at, ultima: op.at }; }
         e.estado = 'activa';
       } else if (e && op.t === 'master') {
         e.estado = 'dominada';
@@ -539,6 +543,7 @@
     },
 
     fail: function (id) { Failed.push('fail', id); },
+    add: function (id) { Failed.push('add', id); },
     master: function (id) { Failed.push('master', id); },
     restore: function (id) { Failed.push('restore', id); },
 
@@ -1121,6 +1126,11 @@
     var hint = el('span', { 'class': 'q-hint hidden', text: 'Elige una respuesta' });
     foot.appendChild(hint);
     var masterBtn = null;
+    var reviewBtn = null;
+    if (s.mode === 'test') {
+      reviewBtn = el('button', { type: 'button', 'class': 'btn small secondary hidden', 'data-act': 'review-add', 'data-arg': q.id }, 'Añadir a falladas para repasar');
+      foot.appendChild(reviewBtn);
+    }
     if (s.mode === 'failed') {
       masterBtn = el('button', { type: 'button', 'class': 'btn small secondary', 'data-act': 'master', 'data-arg': q.id }, 'Ya la domino: quitar de falladas');
       foot.appendChild(masterBtn);
@@ -1131,7 +1141,7 @@
 
     s.cards[q.id] = {
       root: root, labels: labels, status: status, checkBtn: checkBtn, hint: hint,
-      feedback: feedback, tag: tag, masterBtn: masterBtn
+      feedback: feedback, tag: tag, masterBtn: masterBtn, reviewBtn: reviewBtn
     };
     return root;
   }
@@ -1215,6 +1225,29 @@
     c.masterBtn.textContent = removed ? 'Deshacer: volver a falladas' : 'Ya la domino: quitar de falladas';
   }
 
+  // En los tests, una pregunta acertada se puede añadir igualmente a falladas
+  // (por si se ha acertado por casualidad) y volver a quitar.
+  function refreshReview(q) {
+    var s = state.session;
+    var c = s && s.cards[q.id];
+    if (!c || !c.reviewBtn) { return; }
+    var show = resultOf(q) === 'ok';
+    setClass(c.reviewBtn, 'hidden', !show);
+    if (!show) { return; }
+    var active = Failed.isActive(q.id);
+    c.reviewBtn.setAttribute('data-act', active ? 'review-remove' : 'review-add');
+    c.reviewBtn.textContent = active ? 'Quitar de falladas' : 'Añadir a falladas para repasar';
+  }
+
+  function toggleReview(qid, add) {
+    var q = state.bank.questions[qid];
+    if (!q) { return; }
+    if (add) { Failed.add(qid); } else { Failed.master(qid); }
+    refreshTag(q);
+    refreshReview(q);
+    Failed.flush();
+  }
+
   // Corrige una pregunta. Devuelve true si se ha corregido.
   function checkQuestion(qid, fromAll) {
     var s = state.session;
@@ -1229,6 +1262,7 @@
     showResult(q);
     refreshTag(q);
     refreshMaster(q);
+    refreshReview(q);
     return true;
   }
 
@@ -1325,6 +1359,7 @@
       showResult(q);
       refreshTag(q);
       refreshMaster(q);
+      refreshReview(q);
     });
     updateProgress();
   }
@@ -1430,7 +1465,9 @@
       var card = questionCard(q, s);
       var e = Failed.map[q.id];
       if (e) {
-        card.insertBefore(el('div', { 'class': 'q-src', text: 'Fallada ' + plural(e.veces, 'vez', 'veces') + ' · última: ' + fmtDate(e.ultima) }), card.childNodes[1]);
+        var srcText = e.veces > 0 ? 'Fallada ' + plural(e.veces, 'vez', 'veces') + ' · última: ' + fmtDate(e.ultima)
+          : 'Añadida para repasar el ' + fmtDate(e.primera);
+        card.insertBefore(el('div', { 'class': 'q-src', text: srcText }), card.childNodes[1]);
       }
       main.appendChild(card);
     });
@@ -1702,6 +1739,8 @@
         case 'reset': resetSession(); break;
         case 'master': setMastered(arg, true); break;
         case 'restore': setMastered(arg, false); break;
+        case 'review-add': toggleReview(arg, true); break;
+        case 'review-remove': toggleReview(arg, false); break;
         case 'master-correct':
           if (state.session) {
             each(state.session.qs, function (q) {

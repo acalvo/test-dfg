@@ -84,7 +84,7 @@ En GitHub: **Settings → Pages → Build and deployment → Deploy from a branc
 ## Uso diario
 
 - La sesión de Google dura una hora y se renueva sola. Las respuestas en curso se guardan en el dispositivo, así que no se pierden al recargar.
-- Al pulsar **Corregir** o **Corregir todas**, las preguntas falladas se guardan en la pestaña `falladas` de la hoja (una fila por persona y pregunta, con el número de veces que se ha fallado). Las preguntas sin contestar no cuentan como falladas.
+- Al pulsar **Corregir** o **Corregir todas**, las preguntas falladas se guardan en la pestaña `falladas` de la hoja (una fila por persona y pregunta, con el número de veces que se ha fallado). Las preguntas sin contestar no cuentan como falladas. Si aciertas una pregunta por casualidad, el botón **Añadir a falladas para repasar** la mete igualmente en la lista (sin sumar un fallo).
 - Quitar una pregunta de falladas no borra la fila: la marca como `dominada`. Si se vuelve a fallar, vuelve a la lista.
 
 ## Añadir o corregir preguntas

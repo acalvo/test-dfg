@@ -1,0 +1,13 @@
+{
+  "name": "test-dfg-tests",
+  "private": true,
+  "description": "Pruebas de la web. Requieren build/preguntas.json (tools/parse_pdfs.py).",
+  "scripts": {
+    "test": "node es5-check.js && node e2e-demo.js && node e2e-google.js",
+    "setup": "npx playwright install webkit chromium"
+  },
+  "devDependencies": {
+    "acorn": "^8.14.0",
+    "playwright": "^1.65.2"
+  }
+}
