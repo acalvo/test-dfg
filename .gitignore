@@ -1,6 +1,8 @@
 # Contenido con derechos de autor: NUNCA se publica en GitHub
 content/
 build/
+docs/
+extra/
 
 .venv/
 __pycache__/

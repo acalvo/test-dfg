@@ -424,6 +424,17 @@ select {
   color: #3b4658;
   font-size: 14px;
 }
+.q-note {
+  margin-top: 8px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border-left: 4px solid #c5221f;
+  background: #fdf1f0;
+  color: #3b4658;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.q-note.ok { border-left-color: #1e8e3e; background: #eef7f0; }
 .q.mastered { opacity: .6; }
 .q.mastered .q-text { text-decoration: line-through; }
 

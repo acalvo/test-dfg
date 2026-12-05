@@ -7,6 +7,7 @@ Web para practicar los tests y supuestos prácticos de las carpetas de PDFs, con
 - Botón **Corregir** en cada pregunta y botón **Corregir todas** en cada test.
 - Acceso solo con Google para las dos cuentas autorizadas (Alberto y Jon).
 - Sección **Preguntas falladas**: cada pregunta fallada se añade sola, y se quita con «Ya la domino» (o con «Quitar de falladas las acertadas» tras corregir).
+- Al corregir, una explicación breve de por qué la opción elegida es incorrecta y por qué la correcta lo es, basada solo en el temario (ver [Explicaciones por opción](#explicaciones-por-opción)).
 - HTML + JavaScript ES5 sin dependencias, compatible con iOS 9. Se publica en GitHub Pages.
 
 ## Cómo se protegen las preguntas
@@ -17,7 +18,7 @@ GitHub Pages es público: cualquier fichero del repositorio se puede descargar. 
 2. La hoja de cálculo solo está compartida con esas dos cuentas: Google rechaza cualquier otra petición.
 3. La web comprueba el correo y muestra «Acceso denegado» a cualquier otra cuenta. En `js/config.js` las cuentas están guardadas como hash SHA-256, para que las direcciones no aparezcan en el código público. Para añadir una cuenta: `printf '%s' 'correo@gmail.com' | shasum -a 256` y añade el resultado a `ALLOWED_EMAIL_HASHES`.
 
-`content/` (los PDFs) y `build/` (las preguntas extraídas) están en `.gitignore` y **no se suben nunca**.
+`content/` (los PDFs de los tests), `build/` (las preguntas extraídas), `docs/` (el temario) y `extra/` (las explicaciones, que citan el temario) están en `.gitignore` y **no se suben nunca**: es material con derechos de autor.
 
 ## Estructura
 
@@ -26,10 +27,16 @@ index.html          página única
 css/app.css         estilos
 js/config.js        configuración (ID de cliente de Google, ID de la hoja, hashes de las cuentas permitidas)
 js/app.js           aplicación
-tools/parse_pdfs.py extrae las preguntas de content/ a build/preguntas.json
-content/            PDFs originales (no se publica)
+tools/parse_pdfs.py extrae las preguntas de content/ a build/preguntas.json (y ejecuta add_extras.py)
+tools/add_extras.py añade a build/preguntas.json las explicaciones por opción de extra/
+tests/              pruebas automáticas (Node + Playwright)
+content/            PDFs originales de los tests y supuestos (no se publica)
 build/              preguntas extraídas (no se publica)
+docs/               temario en PDF, fuente única de las explicaciones (no se publica)
+extra/explicaciones explicaciones por opción, un fichero por test (no se publica)
 ```
+
+Flujo de datos: `content/` + `extra/` → `tools/parse_pdfs.py` → `build/preguntas.json` → **Administración** de la web → pestaña `preguntas` de la hoja de Google → la web.
 
 ## Puesta en marcha (una sola vez)
 
@@ -42,6 +49,8 @@ python3 -m venv .venv
 ```
 
 Genera `build/preguntas.json` y muestra un informe por PDF (`OK` o `AVISO` con lo que no ha podido interpretar).
+
+Al terminar añade las explicaciones por opción de `extra/explicaciones/<id del test>.txt` (basadas solo en el temario de `docs/`; el formato está en `tools/add_extras.py`). Para aplicar solo los cambios de esas explicaciones sobre un `build/preguntas.json` ya generado: `python3 tools/add_extras.py`. Ni `docs/` ni `extra/` se publican.
 
 ### 2. Crear el acceso con Google (Google Cloud Console)
 
@@ -96,9 +105,47 @@ En GitHub: **Settings → Pages → Build and deployment → Deploy from a branc
   - `opciones`: una por línea, en formato `a) texto`.
   - `respuesta`: la letra correcta, o `X` si la pregunta está anulada.
   - `explicacion`: el fundamento que aparece en las soluciones.
+  - `explicaciones`: por qué cada opción es correcta o incorrecta, una línea por opción (`a) texto`). Se muestra al corregir, bajo la opción elegida y la correcta.
   - Un párrafo `[calendario] 2026-03; 2026-04 festivos 2,3,28` dentro de un contexto se muestra como calendario.
 
   Después pulsa **Recargar preguntas desde la hoja** en Administración (o cierra y abre la pestaña).
+
+## Explicaciones por opción
+
+Cada test original tiene (o puede tener) un fichero `extra/explicaciones/<id del test>.txt`. El id del test son los 10 primeros caracteres del `id` de sus preguntas (`<id del test>-<número>`); la primera línea del fichero es un comentario con el nombre del test.
+
+```
+// 2026.10 - TEST LEY 39-2015 - EJECUCION Y GARANTIAS DEL PROCEDIMIENTO
+// comentarios: qué preguntas no se explican y por qué
+@1
+a) Art. 101.2: la ley habla de «norma de rango legal», no solo de una Ley.
+b) Art. 101.2: no puede imponerse una obligación pecuniaria que no esté establecida con arreglo a una norma de rango legal.
+c) ...
+```
+
+- Se guardan en la columna `explicaciones` de la hoja. Tras cambiarlas: `python3 tools/add_extras.py` y **Administración → Reemplazar las preguntas de la hoja actual** con el nuevo `build/preguntas.json`. El script avisa si falta alguna opción o si una pregunta no existe.
+- **Fuente**: solo el temario de `docs/` (subcarpetas `Temas Antonio/` y `Temas Mario/`). Si una pregunta no se puede resolver con el temario, no se explica y se indica en un comentario `//` al principio del fichero. No se usan conocimientos externos.
+- **Estilo**: una o dos frases por opción, empezando por el artículo (`Art. X:`), o por `Tema N, <norma>, art. X:` cuando la norma no es la del test. En las preguntas «señala la incorrecta» se usa «es la incorrecta» / «así que no es la que se busca». En las de «todas son correctas» la parcial dice «es correcta, pero también las demás; la respuesta completa es la d)».
+- **Discrepancias**: cuando la solución oficial contradice el temario, la explicación lo dice con «Ojo:» y no se cambia la respuesta oficial. Para encontrarlas: `grep -n "Ojo" extra/explicaciones/*.txt`.
+
+### Cobertura (diciembre de 2026)
+
+940 de 989 preguntas tienen explicación. Faltan, porque su contenido no está en `docs/`:
+
+| Test | Preguntas | Falta en el temario |
+|---|---|---|
+| SUPUESTOS NF 4-2007 - EJECUCIÓN DEL GASTO | todas (18) | fases de ejecución del gasto de la NF 4/2007 |
+| SUPUESTOS NF 4-2007 - ESTRUCTURA PRESUPUESTARIA | 1, 7-14, 18, 22-25 | normativa presupuestaria local (presupuesto de un ayuntamiento) |
+| SUPUESTOS LEY 40-2015 - RESPONSABILIDAD PATRIMONIAL | 33-40 | arts. 32-37 de la Ley 40/2015 y la LOPJ |
+| TEST NF 6-2005 - ORGANIZACIÓN INSTITUCIONAL DFG | 35-38 | incompatibilidades tras el cese y Ley de Territorios Históricos |
+| TEST NF 4-2007 - RÉGIMEN FINANCIERO Y PRESUPUESTARIO | 33-35 | momento de la disposición del gasto en contratos y subvenciones; fiscalización |
+| TEST LEY 9-2017 - EXPEDIENTE Y CONTRATOS MENORES | 8-9 | art. 63.4 de la Ley 9/2017 |
+
+Si se añade al temario un tema que cubra alguno de estos huecos, se pueden completar los ficheros correspondientes. Para ver qué preguntas no tienen explicación:
+
+```sh
+python3 -c "import json;[print(r['id'],r['test']) for r in json.load(open('build/preguntas.json'))['rows'] if r['type']=='pregunta' and not r['explanations']]"
+```
 
 ## Particularidades de los PDFs
 
@@ -114,6 +161,21 @@ python3 -m http.server 8000
 
 - `http://localhost:8000/?demo`: **modo demo**, sin Google. Lee `build/preguntas.json` y guarda las falladas en el navegador. Solo funciona en `localhost`.
 - `http://localhost:8000/`: flujo real con Google (requiere haber añadido `http://localhost:8000` en el cliente OAuth).
+
+## Pruebas automáticas
+
+Necesitan `build/preguntas.json`.
+
+```sh
+cd tests
+npm install
+npm run setup   # descarga WebKit y Chromium para Playwright (una vez)
+npm test
+```
+
+- `es5-check.js`: el JavaScript es ES5 puro y no usa APIs posteriores (iOS 9).
+- `e2e-demo.js`: la interfaz en modo demo, con WebKit y Chromium.
+- `e2e-google.js`: el flujo con Google, simulando el OAuth y la API de Sheets.
 
 ## Compatibilidad con iOS 9
 

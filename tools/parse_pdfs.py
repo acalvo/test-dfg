@@ -24,6 +24,9 @@ import unicodedata
 
 import pdfplumber
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import add_extras  # noqa: E402
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LEFT_MAX = 82  # x0 por debajo de esto = margen izquierdo (enunciado / contexto)
 
@@ -353,6 +356,7 @@ def main():
                                                   for o in it['options']),
                              'answer': it['answer'] or '', 'explanation': it['explanation']})
 
+    rows = add_extras.apply(rows)  # explicaciones por opción (extra/explicaciones)
     out = os.path.join(out_dir, 'preguntas.json')
     with open(out, 'w', encoding='utf-8') as fh:
         json.dump({'version': 1, 'rows': rows}, fh, ensure_ascii=False, indent=0)

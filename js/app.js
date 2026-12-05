@@ -20,7 +20,7 @@
   var SHEETS_API = 'https://sheets.googleapis.com/v4/spreadsheets';
   var BANK_SHEET = 'preguntas';
   var FAIL_SHEET = 'falladas';
-  var BANK_HEADER = ['id', 'carpeta', 'test', 'orden', 'tipo', 'num', 'texto', 'opciones', 'respuesta', 'explicacion'];
+  var BANK_HEADER = ['id', 'carpeta', 'test', 'orden', 'tipo', 'num', 'texto', 'opciones', 'respuesta', 'explicacion', 'explicaciones'];
   var FAIL_HEADER = ['email', 'id', 'carpeta', 'test', 'num', 'estado', 'veces', 'primera', 'ultima', 'pregunta'];
   var MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto',
     'septiembre', 'octubre', 'noviembre', 'diciembre'];
@@ -377,7 +377,7 @@
     }
     var out = [];
     each(json.rows, function (r) {
-      var vals = [r.id, r.path, r.test, r.order, r.type, r.n, r.text, r.options, r.answer, r.explanation];
+      var vals = [r.id, r.path, r.test, r.order, r.type, r.n, r.text, r.options, r.answer, r.explanation, r.explanations];
       out.push(vals.map(function (v) { return v === null || v === undefined ? '' : v; }));
     });
     return out;
@@ -391,6 +391,13 @@
       else if (opts.length && line.trim()) { opts[opts.length - 1].text += ' ' + line.trim(); }
     });
     return opts;
+  }
+
+  // Explicación de cada opción: una línea por opción, "a) texto" (columna explicaciones)
+  function parseOptionNotes(text) {
+    var notes = {};
+    each(parseOptions(text), function (o) { if (o.text) { notes[o.letter] = o.text; } });
+    return notes;
   }
 
   function newFolder(name, path) {
@@ -415,7 +422,7 @@
       var rec = {
         id: c(0).trim(), path: c(1).trim().replace(/^\/+|\/+$/g, ''), test: c(2).trim(),
         order: parseFloat(c(3)) || 0, type: c(4).trim().toLowerCase(), n: c(5).trim(),
-        text: c(6).trim(), options: c(7), answer: c(8).trim(), explanation: c(9).trim(), idx: i
+        text: c(6).trim(), options: c(7), answer: c(8).trim(), explanation: c(9).trim(), explanations: c(10), idx: i
       };
       if (!rec.test || !rec.type) { return; }
       var key = rec.path + '\u0001' + rec.test;
@@ -448,7 +455,7 @@
           each(opts, function (o) { if (o.letter === ans) { valid = true; } });
           var q = {
             kind: 'q', id: r.id, n: r.n, text: r.text, options: opts,
-            answer: valid ? ans : null, explanation: r.explanation, test: t, ctx: ctx,
+            answer: valid ? ans : null, explanation: r.explanation, optExpl: parseOptionNotes(r.explanations), test: t, ctx: ctx,
             idx: bank.qList.length
           };
           q.label = /^r/i.test(q.n) ? 'Reserva' : 'Pregunta ' + q.n;
@@ -643,7 +650,7 @@
     var id = sheetId();
     var cached = ssGet('bank:' + id, null);
     var ranges = [FAIL_SHEET + '!A2:J'];
-    if (!cached) { ranges.unshift(BANK_SHEET + '!A2:J'); }
+    if (!cached) { ranges.unshift(BANK_SHEET + '!A2:K'); }
     var url = SHEETS_API + '/' + enc(id) + '/values:batchGet?' +
       ranges.map(function (r) { return 'ranges=' + enc(r); }).join('&');
     return api('GET', url).then(function (res) {
@@ -1213,6 +1220,17 @@
       ]));
     }
     if (q.explanation) { c.feedback.appendChild(el('div', { 'class': 'q-expl', text: q.explanation })); }
+    var sel = s.sel[q.id];
+    if (res === 'ko' && q.optExpl[sel]) { c.feedback.appendChild(optionNote(sel, q.optExpl[sel], false)); }
+    if (res !== 'na' && q.optExpl[q.answer]) { c.feedback.appendChild(optionNote(q.answer, q.optExpl[q.answer], true)); }
+  }
+
+  // Por qué una opción es correcta o incorrecta
+  function optionNote(letter, text, correct) {
+    return el('div', { 'class': 'q-note ' + (correct ? 'ok' : 'ko') }, [
+      el('b', { text: (correct ? 'Por qué la ' + letter + ') es correcta: ' : 'Por qué la ' + letter + ') es incorrecta: ') }),
+      text
+    ]);
   }
 
   function refreshMaster(q) {
@@ -1592,7 +1610,7 @@
   }
 
   function sheetProps(title, rows) {
-    return { properties: { title: title, gridProperties: { rowCount: rows, columnCount: 10, frozenRowCount: 1 } } };
+    return { properties: { title: title, gridProperties: { rowCount: rows, columnCount: BANK_HEADER.length, frozenRowCount: 1 } } };
   }
 
   function writeBankValues(id, rows) {
@@ -1624,11 +1642,17 @@
       each((ss && ss.sheets) || [], function (sh) { props[sh.properties.title] = sh.properties; });
       var reqs = [];
       if (props[BANK_SHEET]) {
-        var cur = (props[BANK_SHEET].gridProperties || {}).rowCount || 0;
+        var grid = props[BANK_SHEET].gridProperties || {};
         reqs.push({
           updateSheetProperties: {
-            properties: { sheetId: props[BANK_SHEET].sheetId, gridProperties: { rowCount: Math.max(cur, rows.length + 50) } },
-            fields: 'gridProperties.rowCount'
+            properties: {
+              sheetId: props[BANK_SHEET].sheetId,
+              gridProperties: {
+                rowCount: Math.max(grid.rowCount || 0, rows.length + 50),
+                columnCount: Math.max(grid.columnCount || 0, BANK_HEADER.length)
+              }
+            },
+            fields: 'gridProperties.rowCount,gridProperties.columnCount'
           }
         });
       } else {
@@ -1641,7 +1665,7 @@
       return api('POST', SHEETS_API + '/' + enc(id) + ':batchUpdate', { requests: reqs });
     }).then(function () {
       importLog('Borrando las preguntas anteriores…');
-      return api('POST', valuesUrl(id, BANK_SHEET + '!A:J') + ':clear', {});
+      return api('POST', valuesUrl(id, BANK_SHEET + '!A:K') + ':clear', {});
     }).then(function () {
       importLog('Escribiendo ' + rows.length + ' filas…');
       return writeBankValues(id, rows);

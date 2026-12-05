@@ -11,7 +11,7 @@ const TEST_HASHES = ['usuario1@example.com', 'usuario2@example.com'].map(e => re
 const assert = (c, m) => { if (!c) throw new Error('ASSERT: ' + m); console.log('  ok -', m); };
 
 const bankJson = JSON.parse(fs.readFileSync(JSON_PATH, 'utf8'));
-const bankRows = bankJson.rows.map(r => [r.id, r.path, r.test, r.order, r.type, r.n, r.text, r.options, r.answer, r.explanation].map(v => v == null ? '' : String(v)));
+const bankRows = bankJson.rows.map(r => [r.id, r.path, r.test, r.order, r.type, r.n, r.text, r.options, r.answer, r.explanation, r.explanations].map(v => v == null ? '' : String(v)));
 const FULL_SCOPE = 'email openid https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/userinfo.email';
 const NO_SHEETS_SCOPE = 'email openid https://www.googleapis.com/auth/userinfo.email';
 
