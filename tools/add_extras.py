@@ -12,6 +12,10 @@ Añade a `build/preguntas.json` las explicaciones por opción de `extra/` (no se
           b) explicación de la opción b
       Se guarda en la columna `explicaciones` de la hoja.
 
+  SIN_EXPLICACIONES (abajo)
+      Carpetas del menú (rutas de content/) que NO llevan explicaciones, por
+      decisión expresa. No hay que generarlas; si se añaden, el script avisa y las ignora.
+
 Uso:
     python3 tools/add_extras.py        # después de tools/parse_pdfs.py
 (tools/parse_pdfs.py ya lo ejecuta al terminar.)
@@ -26,6 +30,16 @@ import unicodedata
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXTRA = os.path.join(ROOT, 'extra')
 RE_OPT = re.compile(r'^([a-h])\)\s*(.*)$')
+
+# Carpetas sin explicaciones por decisión expresa (no generarlas):
+#   'Batería': batería oficial de preguntas de la DFG (content/Batería.pdf), añadida en
+#              diciembre de 2026 solo para practicar.
+SIN_EXPLICACIONES = ('Batería',)
+
+
+def sin_explicaciones(path):
+    """True si la carpeta (columna `carpeta`) está excluida de las explicaciones."""
+    return any(path == p or path.startswith(p + '/') for p in SIN_EXPLICACIONES)
 
 
 def nfc(s):
@@ -67,12 +81,20 @@ def apply(rows):
     expl = read_explanations()
     used = set()
     n_notes = 0
+    n_excluded = 0
     for r in rows:
         r['explanations'] = ''
         if r['type'] != 'pregunta':
             continue
         tid = r['id'].split('-')[0]
         notes = expl.get(tid, {}).get(str(r['n']))
+        if sin_explicaciones(r['path']):
+            n_excluded += 1
+            if notes:
+                print('AVISO  explicaciones %s P%s: «%s» no lleva explicaciones (SIN_EXPLICACIONES); se ignoran'
+                      % (tid, r['n'], r['path']))
+            used.add((tid, str(r['n'])))
+            continue
         if notes:
             letters = re.findall(r'^([a-h])\)', r['options'], flags=re.M)
             missing = [l for l in letters if l not in notes]
@@ -85,7 +107,8 @@ def apply(rows):
         for n in qs:
             if (tid, n) not in used:
                 print('AVISO  explicaciones %s P%s: no existe esa pregunta' % (tid, n))
-    print('Extras: %d preguntas con explicación por opción.' % n_notes)
+    print('Extras: %d preguntas con explicación por opción; %d sin explicaciones por decisión (%s).'
+          % (n_notes, n_excluded, ', '.join(SIN_EXPLICACIONES)))
     return rows
 
 

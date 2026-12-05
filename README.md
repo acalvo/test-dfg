@@ -2,7 +2,7 @@
 
 Web para practicar los tests y supuestos prácticos de las carpetas de PDFs, con:
 
-- Menú con la misma estructura de carpetas que `content/`.
+- Menú con la misma estructura de carpetas que `content/`: **Batería**, **Supuestos prácticos** y **Test**.
 - Preguntas y respuestas en el mismo orden que los PDFs (incluidos los enunciados de los supuestos y el calendario del supuesto de cómputo de plazos).
 - Botón **Corregir** en cada pregunta y botón **Corregir todas** en cada test.
 - Acceso solo con Google para las dos cuentas autorizadas (Alberto y Jon).
@@ -112,6 +112,8 @@ En GitHub: **Settings → Pages → Build and deployment → Deploy from a branc
 
 ## Explicaciones por opción
 
+> **La Batería no lleva explicaciones**, por decisión expresa: no hay que generarlas. Está registrado en `SIN_EXPLICACIONES` (`tools/add_extras.py`); si se añadiera un fichero de explicaciones para ella, el script avisa y lo ignora. Las explicaciones son solo para los tests y supuestos de `Test/` y `Supuestos prácticos/`.
+
 Cada test original tiene (o puede tener) un fichero `extra/explicaciones/<id del test>.txt`. El id del test son los 10 primeros caracteres del `id` de sus preguntas (`<id del test>-<número>`); la primera línea del fichero es un comentario con el nombre del test.
 
 ```
@@ -130,7 +132,7 @@ c) ...
 
 ### Cobertura (diciembre de 2026)
 
-940 de 989 preguntas tienen explicación. Faltan, porque su contenido no está en `docs/`:
+940 de las 989 preguntas de `Test/` y `Supuestos prácticos/` tienen explicación (las 256 de la Batería no llevan, ver arriba). Faltan, porque su contenido no está en `docs/`:
 
 | Test | Preguntas | Falta en el temario |
 |---|---|---|
@@ -144,10 +146,15 @@ c) ...
 Si se añade al temario un tema que cubra alguno de estos huecos, se pueden completar los ficheros correspondientes. Para ver qué preguntas no tienen explicación:
 
 ```sh
-python3 -c "import json;[print(r['id'],r['test']) for r in json.load(open('build/preguntas.json'))['rows'] if r['type']=='pregunta' and not r['explanations']]"
+python3 -c "import json;[print(r['id'],r['test']) for r in json.load(open('build/preguntas.json'))['rows'] if r['type']=='pregunta' and not r['explanations'] and not r['path'].startswith('Batería')]"
 ```
 
 ## Particularidades de los PDFs
+
+- `Batería.pdf` (en la raíz de `content/`) es la batería oficial de preguntas de la DFG (subgrupo C1, «GALDERA-SORTA / CONJUNTO DE PREGUNTAS»). Tiene otro formato y `tools/parse_pdfs.py` la lee aparte (`parse_bateria`):
+  - Es bilingüe a dos columnas; **solo se usa el castellano** (columna derecha, x ≥ 296). El euskera se ignora.
+  - Se convierte en la carpeta **Batería** del menú, con un test por tema del índice (Tema 1 a Tema 8). Las preguntas conservan su número original (1 a 256) y las soluciones salen de la plantilla de respuestas del final.
+  - El id de cada tema es el SHA-1 de `Batería.pdf#temaN`; si se renombra el PDF, sus preguntas falladas dejarán de aparecer.
 
 - `SUPUESTOS LEY 40-2015 - ABSTENCION Y RECUSACION` no tiene opciones en el PDF: las soluciones son «Sí/No hay abstención». Se ha convertido en dos opciones («Sí hay abstención» / «No hay abstención»), y el texto completo de la solución se muestra como explicación.
 - `SUPUESTOS NF 3-2007 - SUBVENCIONES DFG`, pregunta 8: la solución es «X». Se muestra como **anulada** y no cuenta en la nota.
