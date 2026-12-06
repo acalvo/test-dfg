@@ -2,7 +2,7 @@
 
 Web para practicar los tests y supuestos prácticos de las carpetas de PDFs, con:
 
-- Menú con la misma estructura de carpetas que `content/`: **Batería**, **Supuestos prácticos** y **Test**.
+- Menú con la misma estructura de carpetas que `content/`: **Batería**, **Exámenes**, **Supuestos prácticos** y **Test**.
 - Preguntas y respuestas en el mismo orden que los PDFs (incluidos los enunciados de los supuestos y el calendario del supuesto de cómputo de plazos).
 - Botón **Corregir** en cada pregunta y botón **Corregir todas** en cada test.
 - Acceso solo con Google para las dos cuentas autorizadas (Alberto y Jon).
@@ -18,7 +18,7 @@ GitHub Pages es público: cualquier fichero del repositorio se puede descargar. 
 2. La hoja de cálculo solo está compartida con esas dos cuentas: Google rechaza cualquier otra petición.
 3. La web comprueba el correo y muestra «Acceso denegado» a cualquier otra cuenta. En `js/config.js` las cuentas están guardadas como hash SHA-256, para que las direcciones no aparezcan en el código público. Para añadir una cuenta: `printf '%s' 'correo@gmail.com' | shasum -a 256` y añade el resultado a `ALLOWED_EMAIL_HASHES`.
 
-`content/` (los PDFs de los tests), `build/` (las preguntas extraídas), `docs/` (el temario) y `extra/` (las explicaciones, que citan el temario) están en `.gitignore` y **no se suben nunca**: es material con derechos de autor.
+`content/` (los PDFs de los tests), `build/` (las preguntas extraídas), `docs/` (el temario), `extra/` (las explicaciones, que citan el temario) y `originales/` (los PDFs originales de los exámenes) están en `.gitignore` y **no se suben nunca**: es material con derechos de autor.
 
 ## Estructura
 
@@ -29,8 +29,10 @@ js/config.js        configuración (ID de cliente de Google, ID de la hoja, hash
 js/app.js           aplicación
 tools/parse_pdfs.py extrae las preguntas de content/ a build/preguntas.json (y ejecuta add_extras.py)
 tools/add_extras.py añade a build/preguntas.json las explicaciones por opción de extra/
+tools/txt_a_pdf.py  convierte las transcripciones de los exámenes (content/**/*.txt) en PDFs con el formato estándar
 tests/              pruebas automáticas (Node + Playwright)
-content/            PDFs originales de los tests y supuestos (no se publica)
+content/            PDFs de los tests y supuestos, y transcripciones de los exámenes (no se publica)
+originales/         PDFs originales de los exámenes, que el parser no lee (no se publica)
 build/              preguntas extraídas (no se publica)
 docs/               temario en PDF, fuente única de las explicaciones (no se publica)
 extra/explicaciones explicaciones por opción, un fichero por test (no se publica)
@@ -112,7 +114,7 @@ En GitHub: **Settings → Pages → Build and deployment → Deploy from a branc
 
 ## Explicaciones por opción
 
-> **La Batería no lleva explicaciones**, por decisión expresa: no hay que generarlas. Está registrado en `SIN_EXPLICACIONES` (`tools/add_extras.py`); si se añadiera un fichero de explicaciones para ella, el script avisa y lo ignora. Las explicaciones son solo para los tests y supuestos de `Test/` y `Supuestos prácticos/`.
+> **La Batería y los exámenes de `Exámenes/GV OPES` no llevan explicaciones**, por decisión expresa: no hay que generarlas (el contenido de los del Gobierno Vasco no está en el temario). Está registrado en `SIN_EXPLICACIONES` (`tools/add_extras.py`); si se añadiera un fichero de explicaciones para ellos, el script avisa y lo ignora. Las explicaciones son para los tests y supuestos de `Test/` y `Supuestos prácticos/`. Los exámenes de `Exámenes/DFG OPES` sí las llevan; como mezclan normas, cada explicación cita la norma y el tema. Las preguntas sobre el EBEP se explican con la Ley 11/2022, de Empleo Público Vasco (Temas 27-29), y las de la Ley 38/2003 con la NF 3/2007 (Temas 25-26), con un «Ojo:» donde difieren.
 
 Cada test original tiene (o puede tener) un fichero `extra/explicaciones/<id del test>.txt`. El id del test son los 10 primeros caracteres del `id` de sus preguntas (`<id del test>-<número>`); la primera línea del fichero es un comentario con el nombre del test.
 
@@ -132,7 +134,7 @@ c) ...
 
 ### Cobertura (diciembre de 2026)
 
-940 de las 989 preguntas de `Test/` y `Supuestos prácticos/` tienen explicación (las 256 de la Batería no llevan, ver arriba). Faltan, porque su contenido no está en `docs/`:
+940 de las 989 preguntas de `Test/` y `Supuestos prácticos/` tienen explicación, y 150 de las 170 de `Exámenes/DFG OPES` (la Batería y `Exámenes/GV OPES` no llevan, ver arriba). Faltan, porque su contenido no está en `docs/`:
 
 | Test | Preguntas | Falta en el temario |
 |---|---|---|
@@ -142,11 +144,13 @@ c) ...
 | TEST NF 6-2005 - ORGANIZACIÓN INSTITUCIONAL DFG | 35-38 | incompatibilidades tras el cese y Ley de Territorios Históricos |
 | TEST NF 4-2007 - RÉGIMEN FINANCIERO Y PRESUPUESTARIO | 33-35 | momento de la disposición del gasto en contratos y subvenciones; fiscalización |
 | TEST LEY 9-2017 - EXPEDIENTE Y CONTRATOS MENORES | 8-9 | art. 63.4 de la Ley 9/2017 |
+| OPE 2019 - ADMINISTRATIVO - PROMOCION INTERNA | 25, 33, 39, 43, 49, 56, 65 | igualdad (NF 2/2015), arts. 25, 30 y 36 de la Ley 40/2015, efectos de la sede electrónica |
+| OPE 2022 - ADMINISTRATIVO | 4, 12, 14-16, 19, 22, 26, 29, 48, 56, 80 (la 35 está anulada) | EBEP (permisos, retribuciones, OEP), LBRL, Ley 4/2005, potestad sancionadora, clases de perfiles lingüísticos |
 
 Si se añade al temario un tema que cubra alguno de estos huecos, se pueden completar los ficheros correspondientes. Para ver qué preguntas no tienen explicación:
 
 ```sh
-python3 -c "import json;[print(r['id'],r['test']) for r in json.load(open('build/preguntas.json'))['rows'] if r['type']=='pregunta' and not r['explanations'] and not r['path'].startswith('Batería')]"
+python3 -c "import json;[print(r['id'],r['test']) for r in json.load(open('build/preguntas.json'))['rows'] if r['type']=='pregunta' and not r['explanations'] and not r['path'].startswith(('Batería','Exámenes/GV OPES'))]"
 ```
 
 ## Particularidades de los PDFs
@@ -155,6 +159,15 @@ python3 -c "import json;[print(r['id'],r['test']) for r in json.load(open('build
   - Es bilingüe a dos columnas; **solo se usa el castellano** (columna derecha, x ≥ 296). El euskera se ignora.
   - Se convierte en la carpeta **Batería** del menú, con un test por tema del índice (Tema 1 a Tema 8). Las preguntas conservan su número original (1 a 256) y las soluciones salen de la plantilla de respuestas del final.
   - El id de cada tema es el SHA-1 de `Batería.pdf#temaN`; si se renombra el PDF, sus preguntas falladas dejarán de aparecer.
+
+- **`Exámenes/`** son exámenes oficiales de oposiciones (`DFG OPES`: Diputación Foral de Gipuzkoa; `GV OPES`: Gobierno Vasco). Los originales no tienen un formato estándar: unos están escaneados, otros son bilingües y las plantillas de respuestas van en ficheros aparte. Por eso no se leen directamente:
+  - Cada examen está **transcrito** en un `.txt` en `content/Exámenes/...`: solo la versión en castellano, con el OCR revisado a mano contra la imagen en los escaneados. Esa transcripción es la fuente de verdad: las erratas se corrigen ahí.
+  - `.venv/bin/python tools/txt_a_pdf.py [ficheros .txt]` genera a su lado un PDF con la maquetación estándar y lo comprueba leyéndolo con `parse_pdfs.py`; `parse_pdfs.py` solo ve esos PDFs. Sin argumentos convierte todos los `.txt` de `content/`. El formato del `.txt` está al principio del script.
+  - Los PDFs originales y sus plantillas están en `originales/Exámenes/`, fuera de `content/` para que el parser no los lea. En `originales/_trabajo/` quedan los borradores del OCR y los scripts auxiliares de la transcripción.
+  - Las **preguntas de reserva** llevan su número normal y la nota «Pregunta de reserva.». Las **anuladas** tienen respuesta `X`. Las reservas cuya respuesta no publica la plantilla oficial (GV 2022) también figuran como anuladas, con una nota que lo explica.
+  - **Renumerados**: los tests tienen que empezar en la pregunta 1, así que las partes que no empiezan en 1 se han renumerado, y el subtítulo indica los números originales. En GV 2010, la prueba 2 corresponde a las preguntas 151 a 202. En GV 2022, la parte B opción 1 corresponde a las preguntas 50 a 71 y la opción 2 a las 80 a 101.
+  - DFG OPE 2019 (promoción interna): la plantilla publicada es la **provisional**, anterior a las alegaciones.
+  - DFG OPE 2022: plantilla definitiva (29/02/2024). La 35 está anulada. De las reservas (81 a 85), la 81 pasa a valorarse. Las preguntas 86 a 95 son de la prueba de desempate.
 
 - `SUPUESTOS LEY 40-2015 - ABSTENCION Y RECUSACION` no tiene opciones en el PDF: las soluciones son «Sí/No hay abstención». Se ha convertido en dos opciones («Sí hay abstención» / «No hay abstención»), y el texto completo de la solución se muestra como explicación.
 - `SUPUESTOS NF 3-2007 - SUBVENCIONES DFG`, pregunta 8: la solución es «X». Se muestra como **anulada** y no cuenta en la nota.

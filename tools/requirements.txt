@@ -1,1 +1,3 @@
 pdfplumber>=0.10
+# Solo para tools/txt_a_pdf.py (exámenes transcritos). reportlab 4.3+ exige Python 3.10.
+reportlab>=4,<4.3

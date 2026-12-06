@@ -3,6 +3,7 @@ content/
 build/
 docs/
 extra/
+originales/
 
 .venv/
 __pycache__/

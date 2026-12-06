@@ -34,7 +34,8 @@ RE_OPT = re.compile(r'^([a-h])\)\s*(.*)$')
 # Carpetas sin explicaciones por decisión expresa (no generarlas):
 #   'Batería': batería oficial de preguntas de la DFG (content/Batería.pdf), añadida en
 #              diciembre de 2026 solo para practicar.
-SIN_EXPLICACIONES = ('Batería',)
+#   'Exámenes/GV OPES': exámenes del Gobierno Vasco; su contenido no está en el temario.
+SIN_EXPLICACIONES = ('Batería', 'Exámenes/GV OPES')
 
 
 def sin_explicaciones(path):
