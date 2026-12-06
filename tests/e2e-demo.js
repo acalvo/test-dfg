@@ -23,7 +23,7 @@ const SHOTS = process.env.SHOTS; // carpeta para capturas (opcional)
       await page.waitForSelector('body.state-app');
       assert((await page.textContent('#main h1')).startsWith('Hola'), 'home loads');
       const tops = await page.$$eval('#main .card.folder .card-title', els => els.map(e => e.textContent));
-      assert(JSON.stringify(tops) === JSON.stringify(['Batería', 'Exámenes', 'Supuestos prácticos', 'Test']), 'top folders in order: ' + tops);
+      assert(JSON.stringify(tops) === JSON.stringify(['Batería', 'Exámenes', 'Generados', 'Supuestos prácticos', 'Test']), 'top folders in order: ' + tops);
       await shot(page, '1-home.png');
 
       // test Ley 12/2002

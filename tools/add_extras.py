@@ -11,6 +11,8 @@ Añade a `build/preguntas.json` las explicaciones por opción de `extra/` (no se
           a) explicación de la opción a
           b) explicación de la opción b
       Se guarda en la columna `explicaciones` de la hoja.
+      Las de los tests de content/Generados/ las escribe tools/generados.py a partir
+      de extra/generados/: no se editan a mano.
 
   SIN_EXPLICACIONES (abajo)
       Carpetas del menú (rutas de content/) que NO llevan explicaciones, por

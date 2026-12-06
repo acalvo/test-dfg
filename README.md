@@ -2,7 +2,7 @@
 
 Web para practicar los tests y supuestos prácticos de las carpetas de PDFs, con:
 
-- Menú con la misma estructura de carpetas que `content/`: **Batería**, **Exámenes**, **Supuestos prácticos** y **Test**.
+- Menú con la misma estructura de carpetas que `content/`: **Batería**, **Exámenes**, **Generados**, **Supuestos prácticos** y **Test**.
 - Preguntas y respuestas en el mismo orden que los PDFs (incluidos los enunciados de los supuestos y el calendario del supuesto de cómputo de plazos).
 - Botón **Corregir** en cada pregunta y botón **Corregir todas** en cada test.
 - Acceso solo con Google para las dos cuentas autorizadas (Alberto y Jon).
@@ -18,7 +18,7 @@ GitHub Pages es público: cualquier fichero del repositorio se puede descargar. 
 2. La hoja de cálculo solo está compartida con esas dos cuentas: Google rechaza cualquier otra petición.
 3. La web comprueba el correo y muestra «Acceso denegado» a cualquier otra cuenta. En `js/config.js` las cuentas están guardadas como hash SHA-256, para que las direcciones no aparezcan en el código público. Para añadir una cuenta: `printf '%s' 'correo@gmail.com' | shasum -a 256` y añade el resultado a `ALLOWED_EMAIL_HASHES`.
 
-`content/` (los PDFs de los tests), `build/` (las preguntas extraídas), `docs/` (el temario), `extra/` (las explicaciones, que citan el temario) y `originales/` (los PDFs originales de los exámenes) están en `.gitignore` y **no se suben nunca**: es material con derechos de autor.
+`content/` (los PDFs de los tests), `build/` (las preguntas extraídas), `docs/` (el temario), `extra/` (las explicaciones, que citan el temario, y las fuentes de los tests generados), `originales/` (los PDFs originales de los exámenes) y `resumen/` (el PDF resumen del que salen los tests generados) están en `.gitignore` y **no se suben nunca**: es material con derechos de autor.
 
 ## Estructura
 
@@ -30,12 +30,15 @@ js/app.js           aplicación
 tools/parse_pdfs.py extrae las preguntas de content/ a build/preguntas.json (y ejecuta add_extras.py)
 tools/add_extras.py añade a build/preguntas.json las explicaciones por opción de extra/
 tools/txt_a_pdf.py  convierte las transcripciones de los exámenes (content/**/*.txt) en PDFs con el formato estándar
+tools/generados.py  convierte los tests de extra/generados/ en content/Generados/ (transcripción y PDF) y sus explicaciones
 tests/              pruebas automáticas (Node + Playwright)
 content/            PDFs de los tests y supuestos, y transcripciones de los exámenes (no se publica)
 originales/         PDFs originales de los exámenes, que el parser no lee (no se publica)
 build/              preguntas extraídas (no se publica)
 docs/               temario en PDF, fuente única de las explicaciones (no se publica)
 extra/explicaciones explicaciones por opción, un fichero por test (no se publica)
+extra/generados     fuentes de los tests generados: preguntas, respuesta y explicaciones juntas (no se publica)
+resumen/            PDF resumen con lo más importante resaltado, del que salen los tests generados (no se publica)
 ```
 
 Flujo de datos: `content/` + `extra/` → `tools/parse_pdfs.py` → `build/preguntas.json` → **Administración** de la web → pestaña `preguntas` de la hoja de Google → la web.
@@ -160,6 +163,7 @@ python3 -c "import json;[print(r['id'],r['test']) for r in json.load(open('build
   - Se convierte en la carpeta **Batería** del menú, con un test por tema del índice (Tema 1 a Tema 8). Las preguntas conservan su número original (1 a 256) y las soluciones salen de la plantilla de respuestas del final.
   - El id de cada tema es el SHA-1 de `Batería.pdf#temaN`; si se renombra el PDF, sus preguntas falladas dejarán de aparecer.
 
+- **`Generados/`** son tests redactados a partir de lo resaltado (negrita o subrayado de color) en el PDF de `resumen/`: de 1 a 3 por tema, de 20 a 30 preguntas cada uno, y solo sobre ese contenido. Cada test se escribe en un único fichero `extra/generados/<Tema>/<Test>.txt` con las preguntas, la respuesta marcada con `*` y la explicación de cada opción (el formato está en `tools/generados.py`). `.venv/bin/python tools/generados.py` lo convierte en `content/Generados/<Tema>/<Test>.txt` + `.pdf` y en `extra/explicaciones/<id>.txt`, y valida que cada pregunta tenga una sola respuesta y una explicación por opción; después se ejecuta `tools/parse_pdfs.py` como siempre. Las correcciones se hacen en el fichero fuente, porque los generados se sobrescriben. Las explicaciones citan el artículo y, cuando se apoyan en una aclaración del resumen, «(nota del resumen)». Solo hay tests de los temas que incluye el resumen: 9-13, 15-26, 31 y 32.
 - **`Exámenes/`** son exámenes oficiales de oposiciones (`DFG OPES`: Diputación Foral de Gipuzkoa; `GV OPES`: Gobierno Vasco). Los originales no tienen un formato estándar: unos están escaneados, otros son bilingües y las plantillas de respuestas van en ficheros aparte. Por eso no se leen directamente:
   - Cada examen está **transcrito** en un `.txt` en `content/Exámenes/...`: solo la versión en castellano, con el OCR revisado a mano contra la imagen en los escaneados. Esa transcripción es la fuente de verdad: las erratas se corrigen ahí.
   - `.venv/bin/python tools/txt_a_pdf.py [ficheros .txt]` genera a su lado un PDF con la maquetación estándar y lo comprueba leyéndolo con `parse_pdfs.py`; `parse_pdfs.py` solo ve esos PDFs. Sin argumentos convierte todos los `.txt` de `content/`. El formato del `.txt` está al principio del script.

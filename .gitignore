@@ -4,6 +4,7 @@ build/
 docs/
 extra/
 originales/
+resumen/
 
 .venv/
 __pycache__/
