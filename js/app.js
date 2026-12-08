@@ -22,6 +22,9 @@
   var FAIL_SHEET = 'falladas';
   var BANK_HEADER = ['id', 'carpeta', 'test', 'orden', 'tipo', 'num', 'texto', 'opciones', 'respuesta', 'explicacion', 'explicaciones'];
   var FAIL_HEADER = ['email', 'id', 'carpeta', 'test', 'num', 'estado', 'veces', 'primera', 'ultima', 'pregunta'];
+  var ANS_SHEET = 'respuestas';
+  var ANS_HEADER = ['email', 'id', 'fecha', 'resultado'];
+  var MONTHS_SHORT = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
   var MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto',
     'septiembre', 'octubre', 'noviembre', 'diciembre'];
   // Modo demostración solo en local: http://localhost:8000/?demo (lee build/preguntas.json)
@@ -32,7 +35,8 @@
     bank: null,      // banco de preguntas construido desde la hoja
     loadError: '',
     session: null,   // test o repaso en curso
-    failedKeep: []   // falladas quitadas en esta visita (siguen visibles para poder deshacer)
+    failedKeep: [],  // falladas quitadas en esta visita (siguen visibles para poder deshacer)
+    charts: []       // gráficos de la página actual (se redibujan al cambiar el ancho)
   };
 
   /* =====================================================================
@@ -99,6 +103,31 @@
     var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s || '');
     return m ? m[3] + '/' + m[2] + '/' + m[1] : (s || '');
   }
+
+  function parseDay(s) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s || '');
+    return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null;
+  }
+
+  function dayKey(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+
+  function addDays(d, n) { return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n); }
+
+  function today() { var t = new Date(); return new Date(t.getFullYear(), t.getMonth(), t.getDate()); }
+
+  function shortDay(d) { return d.getDate() + ' ' + MONTHS_SHORT[d.getMonth()]; }
+
+  // "hoy", "ayer", "hace 5 días"
+  function agoText(s) {
+    var d = parseDay(s);
+    if (!d) { return ''; }
+    var n = Math.round((today() - d) / 86400000);
+    if (n <= 0) { return 'hoy'; }
+    if (n === 1) { return 'ayer'; }
+    return 'hace ' + n + ' días';
+  }
+
+  function pct(v, total) { return total ? v * 100 / total : 0; }
 
   function enc(s) { return encodeURIComponent(s); }
 
@@ -496,9 +525,6 @@
 
   var Failed = {
     map: {},          // id -> {row, estado, veces, primera, ultima}
-    flushing: false,
-    again: false,
-    retryTimer: null,
 
     pendingKey: function () { return 'pending:' + (state.user ? state.user.email : ''); },
 
@@ -574,14 +600,13 @@
         e.estado, e.veces, e.primera, e.ultima, snippet];
     },
 
-    // Envía la cola de cambios a la hoja
-    flush: function () {
-      if (!state.user) { return; }
-      if (Failed.flushing) { Failed.again = true; return; }
+    // Envía la cola de cambios a la hoja (la llama syncAll)
+    send: function () {
       var key = Failed.pendingKey();
       var ops = lsGet(key, []);
-      if (!ops.length) { setSync(''); return; }
-      if (DEMO) { Failed.saveDemo(); lsSet(key, []); setSync('ok'); return; }
+      if (!ops.length) { return Promise.resolve(); }
+      var finish = function () { lsSet(key, lsGet(key, []).slice(ops.length)); };
+      if (DEMO) { Failed.saveDemo(); finish(); return Promise.resolve(); }
 
       var seen = {};
       var updates = [];
@@ -596,8 +621,6 @@
         else { appends.push(vals); appendIds.push(op.id); }
       });
 
-      Failed.flushing = true;
-      setSync('saving');
       var id = sheetId();
       var p = Promise.resolve();
       if (updates.length) {
@@ -619,18 +642,7 @@
           }
         });
       }
-      p.then(function () {
-        var cur = lsGet(key, []);
-        lsSet(key, cur.slice(ops.length));
-        Failed.flushing = false;
-        setSync('ok');
-        if (Failed.again || cur.length > ops.length) { Failed.again = false; Failed.flush(); }
-      }, function (err) {
-        Failed.flushing = false;
-        setSync('error', err && err.message);
-        clearTimeout(Failed.retryTimer);
-        Failed.retryTimer = setTimeout(Failed.flush, 30000);
-      });
+      return p.then(finish);
     },
 
     saveDemo: function () {
@@ -643,22 +655,164 @@
   };
 
   /* =====================================================================
+   * Registro de respuestas (hoja "respuestas")
+   *
+   * Columnas: email | id | fecha | resultado (acierto / fallo)
+   * Una fila por pregunta corregida, solo se añaden filas (nunca se modifican).
+   * Las preguntas sin contestar y las anuladas no se registran.
+   * ===================================================================== */
+
+  var Answers = {
+    log: [],          // [{id, at, ok}] de la persona, en el orden de la hoja
+    byId: {},         // id -> {ok, ko, last, lastOk}
+    missingSheet: false,
+
+    pendingKey: function () { return 'pendingAns:' + (state.user ? state.user.email : ''); },
+
+    load: function (rows, email) {
+      Answers.log = [];
+      Answers.byId = {};
+      each(rows || [], function (r) {
+        if (String(r[0] || '').toLowerCase() !== email) { return; }
+        var res = String(r[3] || '');
+        var op = { id: String(r[1] || ''), at: String(r[2] || ''), ok: res === 'acierto' };
+        if (op.id && op.at && (res === 'acierto' || res === 'fallo')) { Answers.apply(op); }
+      });
+      each(lsGet(Answers.pendingKey(), []), function (op) { Answers.apply(op); });
+    },
+
+    apply: function (op) {
+      Answers.log.push(op);
+      var h = Answers.byId[op.id];
+      if (!h) { h = Answers.byId[op.id] = { ok: 0, ko: 0, last: '', lastOk: false }; }
+      if (op.ok) { h.ok++; } else { h.ko++; }
+      if (op.at >= h.last) { h.last = op.at; h.lastOk = op.ok; }
+    },
+
+    record: function (id, ok) {
+      var op = { id: id, at: nowStr(), ok: ok };
+      Answers.apply(op);
+      var key = Answers.pendingKey();
+      var list = lsGet(key, []);
+      list.push(op);
+      lsSet(key, list);
+    },
+
+    // El registro ordenado por fecha (dos dispositivos pueden intercalar filas)
+    sorted: function () {
+      var a = Answers.log.map(function (e, i) { return { e: e, i: i }; });
+      a.sort(function (x, y) { return x.e.at < y.e.at ? -1 : (x.e.at > y.e.at ? 1 : x.i - y.i); });
+      return a.map(function (x) { return x.e; });
+    },
+
+    send: function () {
+      var key = Answers.pendingKey();
+      var ops = lsGet(key, []);
+      if (!ops.length) { return Promise.resolve(); }
+      var rows = ops.map(function (op) { return [state.user.email, op.id, op.at, op.ok ? 'acierto' : 'fallo']; });
+      var finish = function () { lsSet(key, lsGet(key, []).slice(ops.length)); };
+      if (DEMO) {
+        lsSet('demoAnswers', lsGet('demoAnswers', []).concat(rows));
+        finish();
+        return Promise.resolve();
+      }
+      var id = sheetId();
+      var append = function () {
+        return api('POST', valuesUrl(id, ANS_SHEET + '!A:D') +
+          ':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS', { values: rows });
+      };
+      var p = Answers.missingSheet ? addAnswersSheet(id).then(append) : append().then(null, function (err) {
+        // la pestaña no existe (hoja creada antes de que hubiera estadísticas): se crea
+        if (err && err.status === 400 && /Unable to parse range/i.test(err.message)) {
+          return addAnswersSheet(id).then(append);
+        }
+        throw err;
+      });
+      return p.then(function () { Answers.missingSheet = false; finish(); });
+    }
+  };
+
+  function addAnswersSheet(id) {
+    return api('POST', SHEETS_API + '/' + enc(id) + ':batchUpdate', {
+      requests: [{ addSheet: sheetProps(ANS_SHEET, 1000, ANS_HEADER.length) }]
+    }).then(function () {
+      return api('PUT', valuesUrl(id, ANS_SHEET + '!A1:D1') + '?valueInputOption=RAW', { values: [ANS_HEADER] });
+    }, function (err) {
+      // la ha creado la otra persona entre tanto
+      if (err && err.status === 400 && /already exists|ya existe/i.test(err.message)) { return; }
+      throw err;
+    });
+  }
+
+  // Lo que se sabe de una pregunta: aciertos, fallos y última vez que se respondió.
+  // Los fallos anteriores al registro de respuestas solo constan en "falladas" (veces),
+  // así que se toma el mayor de los dos contadores.
+  function questionHistory(id) {
+    var h = Answers.byId[id];
+    var f = Failed.map[id];
+    var out = { ok: h ? h.ok : 0, ko: h ? h.ko : 0, last: h ? h.last : '', lastOk: h ? h.lastOk : null };
+    if (f && f.veces > out.ko) { out.ko = f.veces; }
+    if (f && f.veces > 0 && f.ultima > out.last) { out.last = f.ultima; out.lastOk = false; }
+    return out;
+  }
+
+  /* ---------- envío de las dos colas (falladas y respuestas) ---------- */
+
+  var Sync = { busy: false, again: false, timer: null };
+
+  function hasPending() {
+    return lsGet(Failed.pendingKey(), []).length > 0 || lsGet(Answers.pendingKey(), []).length > 0;
+  }
+
+  function syncAll() {
+    if (!state.user) { return; }
+    if (Sync.busy) { Sync.again = true; return; }
+    if (!hasPending()) { return; }
+    Sync.busy = true;
+    Sync.again = false;
+    setSync('saving');
+    Failed.send().then(function () { return Answers.send(); }).then(function () {
+      Sync.busy = false;
+      setSync('ok');
+      if (Sync.again || hasPending()) { syncAll(); }
+    }, function (err) {
+      Sync.busy = false;
+      setSync('error', err && err.message);
+      clearTimeout(Sync.timer);
+      Sync.timer = setTimeout(syncAll, 30000);
+    });
+  }
+
+  /* =====================================================================
    * Carga inicial
    * ===================================================================== */
 
   function loadRemote() {
     var id = sheetId();
     var cached = ssGet('bank:' + id, null);
-    var ranges = [FAIL_SHEET + '!A2:J'];
-    if (!cached) { ranges.unshift(BANK_SHEET + '!A2:K'); }
-    var url = SHEETS_API + '/' + enc(id) + '/values:batchGet?' +
-      ranges.map(function (r) { return 'ranges=' + enc(r); }).join('&');
-    return api('GET', url).then(function (res) {
-      var vr = (res && res.valueRanges) || [];
-      var bankRows = cached || (vr[0] && vr[0].values) || [];
-      if (!cached && bankRows.length) { ssSet('bank:' + id, bankRows); }
-      var failRows = (vr[cached ? 0 : 1] || {}).values || [];
-      return { bankRows: bankRows, failRows: failRows };
+    function get(withAnswers) {
+      var ranges = [FAIL_SHEET + '!A2:J'];
+      if (withAnswers) { ranges.push(ANS_SHEET + '!A2:D'); }
+      if (!cached) { ranges.unshift(BANK_SHEET + '!A2:K'); }
+      var url = SHEETS_API + '/' + enc(id) + '/values:batchGet?' +
+        ranges.map(function (r) { return 'ranges=' + enc(r); }).join('&');
+      return api('GET', url).then(function (res) {
+        var vr = (res && res.valueRanges) || [];
+        var off = cached ? 0 : 1;
+        var bankRows = cached || (vr[0] && vr[0].values) || [];
+        if (!cached && bankRows.length) { ssSet('bank:' + id, bankRows); }
+        var failRows = (vr[off] || {}).values || [];
+        var ansRows = withAnswers ? ((vr[off + 1] || {}).values || []) : [];
+        return { bankRows: bankRows, failRows: failRows, ansRows: ansRows };
+      });
+    }
+    return get(true).then(null, function (err) {
+      // hoja creada antes de que existiera la pestaña "respuestas": se creará al guardar
+      if (err && err.status === 400 && /Unable to parse range/i.test(err.message) && err.message.indexOf(ANS_SHEET) >= 0) {
+        Answers.missingSheet = true;
+        return get(false);
+      }
+      throw err;
     });
   }
 
@@ -668,8 +822,9 @@
       state.bank = buildBank(d.bankRows);
       state.loadError = d.bankRows.length ? '' : 'La hoja no contiene preguntas todavía. Impórtalas desde Administración.';
       Failed.load(d.failRows, state.user.email);
+      Answers.load(d.ansRows, state.user.email);
       enterApp();
-      Failed.flush();
+      syncAll();
     }, function (err) {
       state.bank = buildBank([]);
       if (err.status === 403) {
@@ -683,6 +838,7 @@
         state.loadError = 'No se han podido cargar las preguntas: ' + err.message;
       }
       Failed.map = {};
+      Answers.load([], state.user.email);
       enterApp();
     });
   }
@@ -693,8 +849,9 @@
     xhr('GET', 'build/preguntas.json?' + Date.now()).then(function (json) {
       state.bank = buildBank(jsonToRows(json));
       Failed.load(lsGet('demoFailed', []), state.user.email);
+      Answers.load(lsGet('demoAnswers', []), state.user.email);
       enterApp();
-      Failed.flush();
+      syncAll();
     }, function (err) {
       showScreen('message', { title: 'Modo demo', text: 'No se ha podido leer build/preguntas.json: ' + err.message });
     });
@@ -847,6 +1004,7 @@
     nav.appendChild(navLink('#/', 'Inicio', 'home'));
     nav.appendChild(navLink('#/falladas', 'Preguntas falladas', 'falladas',
       el('span', { 'class': 'badge', id: 'failBadge' }, '0')));
+    nav.appendChild(navLink('#/estadisticas', 'Estadísticas', 'estadisticas'));
     nav.appendChild(el('div', { 'class': 'nav-sep', text: 'Temario' }));
     if (state.bank) { nav.appendChild(renderTree(state.bank.root)); }
     nav.appendChild(el('div', { 'class': 'nav-sep', text: 'Opciones' }));
@@ -920,6 +1078,7 @@
     var arg = '';
     try { arg = decodeURIComponent(rest); } catch (e) { arg = rest; }
     state.session = null;
+    state.charts = [];
     if (head !== 'falladas') { state.failedKeep = []; }
     var main = $('main');
     clearNode(main);
@@ -927,6 +1086,8 @@
     if (head === 'c') { viewFolder(main, arg); }
     else if (head === 't') { viewTest(main, arg); }
     else if (head === 'falladas') { viewFailed(main, arg); }
+    else if (head === 'estadisticas') { viewStats(main, arg, false); }
+    else if (head === 'estadisticas-test') { viewStats(main, arg, true); }
     else if (head === 'admin') { viewAdmin(main); }
     else { viewHome(main); }
     window.scrollTo(0, 0);
@@ -994,10 +1155,18 @@
     main.appendChild(el('p', { 'class': 'subtitle', text: 'Elige un test del temario o repasa las preguntas que has fallado.' }));
     errorBanner(main);
     var n = Failed.activeQuestions().length;
-    main.appendChild(el('div', { 'class': 'cards' }, el('a', { 'class': 'card failed-card', href: '#/falladas' }, [
-      el('div', { 'class': 'card-title', text: 'Preguntas falladas' }),
-      el('div', { 'class': 'meta', text: n ? plural(n, 'pregunta pendiente', 'preguntas pendientes') + ' de repasar' : 'No tienes preguntas falladas pendientes.' })
-    ])));
+    var st = scopeStats(state.bank.qList, Answers.sorted());
+    main.appendChild(el('div', { 'class': 'cards' }, [
+      el('a', { 'class': 'card failed-card', href: '#/falladas' }, [
+        el('div', { 'class': 'card-title', text: 'Preguntas falladas' }),
+        el('div', { 'class': 'meta', text: n ? plural(n, 'pregunta pendiente', 'preguntas pendientes') + ' de repasar' : 'No tienes preguntas falladas pendientes.' })
+      ]),
+      el('a', { 'class': 'card stats-card', href: '#/estadisticas' }, [
+        el('div', { 'class': 'card-title', text: 'Estadísticas' }),
+        el('div', { 'class': 'meta', text: st.practiced ? plural(st.practiced, 'pregunta practicada', 'preguntas practicadas') + ' de ' + st.total +
+          ' · ' + plural(st.mastered, 'dominada', 'dominadas') : 'Tu progresión en cada tema.' })
+      ])
+    ]));
     main.appendChild(el('h2', { text: 'Temario' }));
     folderCards(main, state.bank.root);
   }
@@ -1009,7 +1178,8 @@
     var parent = path.lastIndexOf('/') < 0 ? '' : path.slice(0, path.lastIndexOf('/'));
     main.appendChild(crumbs(parent, f.name));
     main.appendChild(el('h1', { text: f.name }));
-    main.appendChild(el('p', { 'class': 'meta', text: plural(f.testCount, 'test', 'tests') + ' · ' + plural(f.qCount, 'pregunta', 'preguntas') }));
+    main.appendChild(el('p', { 'class': 'meta' }, [plural(f.testCount, 'test', 'tests') + ' · ' + plural(f.qCount, 'pregunta', 'preguntas') + ' · ',
+      el('a', { href: '#/estadisticas/' + enc(path) }, 'Estadísticas de esta carpeta')]));
     folderCards(main, f);
   }
 
@@ -1102,6 +1272,8 @@
     head.appendChild(tag);
     head.appendChild(status);
     root.appendChild(head);
+    var hist = el('div', { 'class': 'q-hist' });
+    root.appendChild(hist);
 
     if (s.mode === 'failed') {
       if (q.ctx.length) {
@@ -1148,7 +1320,7 @@
 
     s.cards[q.id] = {
       root: root, labels: labels, status: status, checkBtn: checkBtn, hint: hint,
-      feedback: feedback, tag: tag, masterBtn: masterBtn, reviewBtn: reviewBtn
+      feedback: feedback, tag: tag, masterBtn: masterBtn, reviewBtn: reviewBtn, hist: hist
     };
     return root;
   }
@@ -1163,6 +1335,29 @@
     } else {
       setClass(c.tag, 'hidden', true);
     }
+  }
+
+  // Última vez que se respondió y número de aciertos y fallos
+  function refreshHist(q) {
+    var s = state.session;
+    var c = s && s.cards[q.id];
+    if (!c) { return; }
+    clearNode(c.hist);
+    var h = questionHistory(q.id);
+    var f = Failed.map[q.id];
+    if (s.mode === 'failed' && f && f.veces === 0) {
+      c.hist.appendChild(document.createTextNode('Añadida para repasar el ' + fmtDate(f.primera) + ' · '));
+    }
+    if (!h.last) {
+      c.hist.appendChild(document.createTextNode(q.answer ? 'Nunca respondida' : 'Anulada: no cuenta'));
+      return;
+    }
+    c.hist.appendChild(document.createTextNode('Última vez: '));
+    c.hist.appendChild(el('b', { text: fmtDate(h.last) }));
+    c.hist.appendChild(document.createTextNode(' (' + agoText(h.last) + ') · '));
+    c.hist.appendChild(el('span', { 'class': 'h-ok', text: '✓ ' + plural(h.ok, 'acierto', 'aciertos') }));
+    c.hist.appendChild(document.createTextNode(' · '));
+    c.hist.appendChild(el('span', { 'class': 'h-ko', text: '✗ ' + plural(h.ko, 'fallo', 'fallos') }));
   }
 
   function refreshSelection(q) {
@@ -1263,7 +1458,7 @@
     if (add) { Failed.add(qid); } else { Failed.master(qid); }
     refreshTag(q);
     refreshReview(q);
-    Failed.flush();
+    syncAll();
   }
 
   // Corrige una pregunta. Devuelve true si se ha corregido.
@@ -1276,8 +1471,13 @@
       return false;
     }
     s.done[qid] = true;
-    if (s.sel[qid] && q.answer && s.sel[qid] !== q.answer) { Failed.fail(qid); }
+    if (s.sel[qid] && q.answer) {
+      var ok = s.sel[qid] === q.answer;
+      Answers.record(qid, ok);
+      if (!ok) { Failed.fail(qid); }
+    }
     showResult(q);
+    refreshHist(q);
     refreshTag(q);
     refreshMaster(q);
     refreshReview(q);
@@ -1344,7 +1544,7 @@
     each(s.qs, function (q) { checkQuestion(q.id, true); });
     saveSession();
     updateProgress();
-    Failed.flush();
+    syncAll();
     if (s.mode === 'test') {
       var c = counts();
       lsSet('res:' + state.user.email + ':' + s.testId, { ok: c.ok, total: c.total, at: nowStr() });
@@ -1375,6 +1575,7 @@
     each(s.qs, function (q) {
       refreshSelection(q);
       showResult(q);
+      refreshHist(q);
       refreshTag(q);
       refreshMaster(q);
       refreshReview(q);
@@ -1395,7 +1596,8 @@
     var head = el('div', { 'class': 'test-head' }, [el('h1', { text: t.name })]);
     if (t.title) { head.appendChild(el('div', { 'class': 'subtitle', text: t.title })); }
     if (t.subtitle) { head.appendChild(el('div', { 'class': 'subtitle' }, el('i', { text: t.subtitle }))); }
-    head.appendChild(el('div', { 'class': 'meta', text: plural(t.questions.length, 'pregunta', 'preguntas') }));
+    head.appendChild(el('div', { 'class': 'meta' }, [plural(t.questions.length, 'pregunta', 'preguntas') + ' · ',
+      el('a', { href: '#/estadisticas-test/' + id }, 'Estadísticas de este test')]));
     main.appendChild(head);
 
     var bars = sessionToolbar(s);
@@ -1480,14 +1682,7 @@
         lastTest = q.test;
         main.appendChild(el('h3', { 'class': 'group-title' }, el('a', { href: '#/t/' + q.test.id }, q.test.path + ' › ' + q.test.name)));
       }
-      var card = questionCard(q, s);
-      var e = Failed.map[q.id];
-      if (e) {
-        var srcText = e.veces > 0 ? 'Fallada ' + plural(e.veces, 'vez', 'veces') + ' · última: ' + fmtDate(e.ultima)
-          : 'Añadida para repasar el ' + fmtDate(e.primera);
-        card.insertBefore(el('div', { 'class': 'q-src', text: srcText }), card.childNodes[1]);
-      }
-      main.appendChild(card);
+      main.appendChild(questionCard(q, s));
     });
     main.appendChild(bars.bottom);
     finishSessionRender(s);
@@ -1503,8 +1698,499 @@
     }
     var q = state.bank.questions[qid];
     if (q) { refreshMaster(q); }
-    Failed.flush();
+    syncAll();
     updateProgress();
+  }
+
+  /* =====================================================================
+   * Estadísticas
+   *
+   * Salen del registro de respuestas (Answers.log). "Practicadas": preguntas
+   * respondidas al menos una vez. "Dominadas": preguntas cuya última respuesta
+   * fue correcta. Los porcentajes se calculan sobre las preguntas no anuladas.
+   * ===================================================================== */
+
+  var SVGNS = 'http://www.w3.org/2000/svg';
+  var COLORS = {
+    practiced: '#1f5fbf', mastered: '#1e8e3e', ok: '#137333', ko: '#f28b82',
+    grid: '#e7e9ee', axis: '#c2c7d0'
+  };
+
+  function svgEl(tag, attrs, text) {
+    var n = document.createElementNS(SVGNS, tag);
+    for (var k in attrs) {
+      if (attrs.hasOwnProperty(k)) { n.setAttribute(k, attrs[k]); }
+    }
+    if (text !== undefined) { n.textContent = text; }
+    return n;
+  }
+
+  function folderQuestions(path) {
+    var out = [];
+    each(state.bank.qList, function (q) {
+      if (!path || q.test.path === path || q.test.path.indexOf(path + '/') === 0) { out.push(q); }
+    });
+    return out;
+  }
+
+  // Resumen de un conjunto de preguntas a partir del registro ordenado
+  function scopeStats(qs, sorted) {
+    var inScope = {};
+    var st = { total: 0, ok: 0, ko: 0, practiced: 0, mastered: 0, last: '', events: [] };
+    each(qs, function (q) { if (q.answer) { inScope[q.id] = true; st.total++; } });
+    var per = {};
+    each(sorted, function (e) {
+      if (!inScope[e.id]) { return; }
+      st.events.push(e);
+      var p = per[e.id];
+      if (!p) { p = per[e.id] = { lastOk: false }; st.practiced++; }
+      if (p.lastOk && !e.ok) { st.mastered--; } else if (!p.lastOk && e.ok) { st.mastered++; }
+      p.lastOk = e.ok;
+      if (e.ok) { st.ok++; } else { st.ko++; }
+      st.last = e.at;
+    });
+    return st;
+  }
+
+  // Periodos del gráfico: por días, o por semanas si hay más de 45 días de datos.
+  // Empieza un periodo antes de la primera respuesta, para que la progresión parta de cero.
+  function makeBuckets(firstAt) {
+    var end = today();
+    var first = parseDay(firstAt) || end;
+    if (first > end) { first = end; }
+    var step = Math.round((end - first) / 86400000) > 45 ? 7 : 1;
+    var start = step === 7 ? addDays(first, -((first.getDay() + 6) % 7)) : first;
+    start = addDays(start, -step);
+    var out = [];
+    for (var d = start; d <= end; d = addDays(d, step)) {
+      out.push({
+        to: dayKey(addDays(d, step - 1)),
+        short: shortDay(d),
+        label: (step === 7 ? 'Semana del ' : '') + shortDay(d) + ' ' + d.getFullYear()
+      });
+    }
+    return { list: out, step: step };
+  }
+
+  // Valores de cada periodo: aciertos y fallos del periodo, y practicadas y
+  // dominadas acumuladas al final del periodo.
+  function replay(events, buckets) {
+    var per = {};
+    var practiced = 0;
+    var mastered = 0;
+    var j = 0;
+    var out = [];
+    each(buckets, function (b) {
+      var ok = 0;
+      var ko = 0;
+      while (j < events.length && events[j].at.slice(0, 10) <= b.to) {
+        var e = events[j++];
+        var p = per[e.id];
+        if (!p) { p = per[e.id] = { lastOk: false }; practiced++; }
+        if (p.lastOk && !e.ok) { mastered--; } else if (!p.lastOk && e.ok) { mastered++; }
+        p.lastOk = e.ok;
+        if (e.ok) { ok++; } else { ko++; }
+      }
+      out.push({ ok: ok, ko: ko, practiced: practiced, mastered: mastered });
+    });
+    return out;
+  }
+
+  // Con muchas preguntas los porcentajes pequeños importan: un decimal por debajo del 10 %
+  function fmtPct(v) {
+    if (v > 0 && v < 10) { return (Math.round(v * 10) / 10).toFixed(1).replace('.', ',') + ' %'; }
+    return Math.round(v) + ' %';
+  }
+
+  // Eje de porcentajes: el tope redondo más pequeño que cubre el máximo, y su paso
+  var PCT_AXES = [[1, 0.25], [2, 0.5], [5, 1], [10, 2], [20, 5], [40, 10], [60, 20], [80, 20], [100, 25]];
+  function pctAxis(v) {
+    for (var i = 0; i < PCT_AXES.length; i++) { if (v <= PCT_AXES[i][0]) { return PCT_AXES[i]; } }
+    return PCT_AXES[PCT_AXES.length - 1];
+  }
+
+  /* ---------- gráficos (SVG, con tooltip al pasar el ratón o tocar) ---------- */
+
+  function chartTip(box) {
+    var tip = el('div', { 'class': 'chart-tip hidden' });
+    box.appendChild(tip);
+    return {
+      show: function (lines, x, y) {
+        clearNode(tip);
+        each(lines, function (l, i) {
+          var row = el('div', i === 0 ? { 'class': 'tip-title' } : null);
+          if (l.color) { row.appendChild(el('span', { 'class': 'tip-key ' + l.color })); }
+          row.appendChild(document.createTextNode(l.text));
+          tip.appendChild(row);
+        });
+        setClass(tip, 'hidden', false);
+        var w = tip.offsetWidth;
+        var left = Math.max(0, Math.min(x + 12, box.clientWidth - w));
+        if (x + 12 + w > box.clientWidth && x - 12 - w >= 0) { left = x - 12 - w; }
+        tip.style.left = left + 'px';
+        tip.style.top = Math.max(0, y - 10) + 'px';
+      },
+      hide: function () { setClass(tip, 'hidden', true); }
+    };
+  }
+
+  // Llama a fn(x relativo al SVG) al mover el ratón o el dedo; hide al salir.
+  function onPointer(node, svg, fn, hide) {
+    function at(ev) {
+      var pt = ev.touches && ev.touches.length ? ev.touches[0] : ev;
+      var r = svg.getBoundingClientRect();
+      fn(pt.clientX - r.left, pt.clientY - r.top);
+    }
+    node.addEventListener('mousemove', at);
+    node.addEventListener('touchstart', at);
+    node.addEventListener('touchmove', function (ev) { at(ev); });
+    node.addEventListener('mouseleave', hide);
+  }
+
+  function xTicks(svg, buckets, xOf, y, width) {
+    var n = buckets.length;
+    var fit = Math.max(2, Math.min(6, Math.floor(width / 60))); // etiquetas que caben sin pisarse
+    var every = Math.max(1, Math.ceil(n / fit));
+    for (var i = n - 1; i >= 0; i -= every) {
+      svg.appendChild(svgEl('text', { x: xOf(i), y: y, 'text-anchor': 'middle', 'class': 'tick' }, buckets[i].short));
+    }
+  }
+
+  function chartSize(box, h) {
+    return { W: Math.max(260, box.clientWidth || 600), H: h };
+  }
+
+  // Progresión: % de preguntas practicadas y dominadas (un solo eje, 0-100 %)
+  function drawProgress(box, buckets, rows, total) {
+    clearNode(box);
+    var sz = chartSize(box, 230);
+    var W = sz.W, H = sz.H, L = 44, R = 50, T = 12, B = 28;
+    var pw = W - L - R, ph = H - T - B, n = buckets.length;
+    var top = 0;
+    each(rows, function (r) { top = Math.max(top, pct(r.practiced, total)); });
+    var axis = pctAxis(top);
+    top = axis[0];
+    var xOf = function (i) { return L + (n === 1 ? pw / 2 : i * pw / (n - 1)); };
+    var yOf = function (v) { return T + ph - v / top * ph; };
+    var svg = svgEl('svg', { width: W, height: H, viewBox: '0 0 ' + W + ' ' + H, 'class': 'chart-svg',
+      role: 'img', 'aria-label': 'Progresión de las preguntas practicadas y dominadas' });
+    for (var v = 0; v <= top + 1e-9; v += axis[1]) {
+      svg.appendChild(svgEl('line', { x1: L, x2: W - R, y1: yOf(v), y2: yOf(v), stroke: v ? COLORS.grid : COLORS.axis, 'stroke-width': 1, 'shape-rendering': 'crispEdges' }));
+      svg.appendChild(svgEl('text', { x: L - 6, y: yOf(v) + 4, 'text-anchor': 'end', 'class': 'tick' }, String(Math.round(v * 100) / 100).replace('.', ',') + ' %'));
+    }
+    xTicks(svg, buckets, xOf, H - 8, pw);
+    var defs = [
+      { key: 'practiced', name: 'Practicadas', color: COLORS.practiced },
+      { key: 'mastered', name: 'Dominadas', color: COLORS.mastered }
+    ];
+    var ends = [];
+    each(defs, function (d) {
+      var pts = rows.map(function (r, i) { return xOf(i).toFixed(1) + ',' + yOf(pct(r[d.key], total)).toFixed(1); });
+      svg.appendChild(svgEl('polyline', { points: pts.join(' '), fill: 'none', stroke: d.color, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
+      ends.push(pct(rows[n - 1][d.key], total));
+    });
+    // valor final de cada línea, solo si no se pisan
+    var far = Math.abs(yOf(ends[0]) - yOf(ends[1])) >= 14;
+    each(defs, function (d, i) {
+      svg.appendChild(svgEl('circle', { cx: xOf(n - 1), cy: yOf(ends[i]), r: 4, fill: d.color, stroke: '#fff', 'stroke-width': 2 }));
+      if (far || i === 0) {
+        var ly = yOf(ends[i]) + 4 + (!far ? -10 : 0);
+        svg.appendChild(svgEl('text', { x: xOf(n - 1) + 9, y: ly, 'class': 'end-label' }, fmtPct(ends[i])));
+      }
+    });
+    var cross = svgEl('line', { y1: T, y2: T + ph, stroke: COLORS.axis, 'stroke-width': 1, visibility: 'hidden' });
+    svg.appendChild(cross);
+    var dots = defs.map(function (d) {
+      var c = svgEl('circle', { r: 4, fill: d.color, stroke: '#fff', 'stroke-width': 2, visibility: 'hidden' });
+      svg.appendChild(c);
+      return c;
+    });
+    var hit = svgEl('rect', { x: L - 6, y: 0, width: pw + 12, height: H, fill: '#fff', 'fill-opacity': 0 });
+    svg.appendChild(hit);
+    box.appendChild(svg);
+    var tip = chartTip(box);
+    onPointer(hit, svg, function (px) {
+      var i = n === 1 ? 0 : Math.max(0, Math.min(n - 1, Math.round((px - L) / (pw / (n - 1)))));
+      var x = xOf(i);
+      cross.setAttribute('x1', x); cross.setAttribute('x2', x); cross.setAttribute('visibility', 'visible');
+      var lines = [{ text: buckets[i].label }];
+      each(defs, function (d, k) {
+        var v = rows[i][d.key];
+        dots[k].setAttribute('cx', x); dots[k].setAttribute('cy', yOf(pct(v, total))); dots[k].setAttribute('visibility', 'visible');
+        lines.push({ color: d.key, text: d.name + ': ' + v + ' de ' + total + ' (' + fmtPct(pct(v, total)) + ')' });
+      });
+      tip.show(lines, x, T);
+    }, function () {
+      cross.setAttribute('visibility', 'hidden');
+      each(dots, function (dt) { dt.setAttribute('visibility', 'hidden'); });
+      tip.hide();
+    });
+  }
+
+  function niceMax(v) {
+    if (v <= 4) { return 4; }
+    var steps = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000];
+    for (var i = 0; i < steps.length; i++) {
+      if (steps[i] * 4 >= v) { return steps[i] * 4; }
+    }
+    return Math.ceil(v / 1000) * 1000;
+  }
+
+  // Rectángulo con las esquinas de arriba redondeadas (extremo de la barra)
+  function roundTopPath(x, y, w, h, r) {
+    r = Math.min(r, h, w / 2);
+    return 'M' + x + ',' + (y + h) + 'V' + (y + r) + 'Q' + x + ',' + y + ' ' + (x + r) + ',' + y +
+      'H' + (x + w - r) + 'Q' + (x + w) + ',' + y + ' ' + (x + w) + ',' + (y + r) + 'V' + (y + h) + 'Z';
+  }
+
+  // Respuestas de cada periodo: aciertos (abajo) y fallos (arriba)
+  function drawAnswers(box, buckets, rows) {
+    clearNode(box);
+    var sz = chartSize(box, 200);
+    var W = sz.W, H = sz.H, L = 44, R = 50, T = 12, B = 28;
+    var pw = W - L - R, ph = H - T - B, n = buckets.length;
+    var max = 0;
+    each(rows, function (r) { max = Math.max(max, r.ok + r.ko); });
+    max = niceMax(max);
+    var band = pw / n;
+    var bw = Math.max(2, Math.min(24, band * 0.6));
+    var xOf = function (i) { return L + band * (i + 0.5); };
+    var yOf = function (v) { return T + ph - v / max * ph; };
+    var svg = svgEl('svg', { width: W, height: H, viewBox: '0 0 ' + W + ' ' + H, 'class': 'chart-svg',
+      role: 'img', 'aria-label': 'Aciertos y fallos por periodo' });
+    for (var k = 0; k <= 4; k++) {
+      var v = max * k / 4;
+      svg.appendChild(svgEl('line', { x1: L, x2: W - R, y1: yOf(v), y2: yOf(v), stroke: k ? COLORS.grid : COLORS.axis, 'stroke-width': 1, 'shape-rendering': 'crispEdges' }));
+      svg.appendChild(svgEl('text', { x: L - 6, y: yOf(v) + 4, 'text-anchor': 'end', 'class': 'tick' }, String(v)));
+    }
+    xTicks(svg, buckets, xOf, H - 8, pw);
+    var base = yOf(0);
+    each(rows, function (r, i) {
+      var x = xOf(i) - bw / 2;
+      var okH = r.ok / max * ph;
+      var koH = r.ko / max * ph;
+      if (r.ok) {
+        svg.appendChild(r.ko ? svgEl('rect', { x: x, y: base - okH, width: bw, height: okH, fill: COLORS.ok })
+          : svgEl('path', { d: roundTopPath(x, base - okH, bw, okH, 4), fill: COLORS.ok }));
+      }
+      if (r.ko) {
+        var gap = r.ok ? 2 : 0;
+        var h = Math.max(1, koH - gap);
+        svg.appendChild(svgEl('path', { d: roundTopPath(x, base - okH - gap - h, bw, h, 4), fill: COLORS.ko }));
+      }
+    });
+    var hit = svgEl('rect', { x: L, y: 0, width: pw, height: H, fill: '#fff', 'fill-opacity': 0 });
+    svg.appendChild(hit);
+    box.appendChild(svg);
+    var tip = chartTip(box);
+    onPointer(hit, svg, function (px) {
+      var i = Math.max(0, Math.min(n - 1, Math.floor((px - L) / band)));
+      var r = rows[i];
+      var tot = r.ok + r.ko;
+      tip.show([
+        { text: buckets[i].label },
+        { color: 'ok', text: plural(r.ok, 'acierto', 'aciertos') },
+        { color: 'ko', text: plural(r.ko, 'fallo', 'fallos') },
+        { text: tot ? 'Acierto: ' + fmtPct(pct(r.ok, tot)) : 'Sin respuestas' }
+      ], xOf(i), yOf(r.ok + r.ko) - 20);
+    }, function () { tip.hide(); });
+  }
+
+  // Minigráfico de la progresión (dominadas) para las tablas; escala propia de cada fila
+  function sparkline(rows, total) {
+    var W = 96, H = 26, P = 4;
+    var n = rows.length;
+    var top = 0;
+    each(rows, function (r) { top = Math.max(top, pct(r.mastered, total)); });
+    top = pctAxis(Math.max(top, 1))[0];
+    var xOf = function (i) { return P + (n === 1 ? (W - 2 * P) / 2 : i * (W - 2 * P) / (n - 1)); };
+    var yOf = function (r) { return H - P - pct(r.mastered, total) / top * (H - 2 * P); };
+    var svg = svgEl('svg', { width: W, height: H, viewBox: '0 0 ' + W + ' ' + H, 'class': 'spark', 'aria-hidden': 'true' });
+    svg.appendChild(svgEl('line', { x1: P, x2: W - P, y1: H - P, y2: H - P, stroke: COLORS.grid, 'stroke-width': 1 }));
+    svg.appendChild(svgEl('polyline', {
+      points: rows.map(function (r, i) { return xOf(i).toFixed(1) + ',' + yOf(r).toFixed(1); }).join(' '),
+      fill: 'none', stroke: COLORS.mastered, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round'
+    }));
+    svg.appendChild(svgEl('circle', { cx: xOf(n - 1), cy: yOf(rows[n - 1]), r: 3, fill: COLORS.mastered, stroke: '#fff', 'stroke-width': 1.5 }));
+    return svg;
+  }
+
+  function addChart(main, title, sub, legend, draw) {
+    var panel = el('div', { 'class': 'panel chart-panel' });
+    panel.appendChild(el('h2', { text: title }));
+    if (sub) { panel.appendChild(el('p', { 'class': 'meta', text: sub })); }
+    if (legend) {
+      var lg = el('div', { 'class': 'chart-legend' });
+      each(legend, function (l) {
+        lg.appendChild(el('span', { 'class': 'lg-item' }, [el('span', { 'class': 'tip-key ' + l[0] }), l[1]]));
+      });
+      panel.appendChild(lg);
+    }
+    var box = el('div', { 'class': 'chart' });
+    panel.appendChild(box);
+    main.appendChild(panel);
+    var c = { box: box, w: 0, draw: function () { c.w = box.clientWidth; draw(box); } };
+    state.charts.push(c);
+    c.draw();
+    return panel;
+  }
+
+  function statTile(label, value, sub) {
+    return el('div', { 'class': 'tile' }, [
+      el('div', { 'class': 'tile-label', text: label }),
+      el('div', { 'class': 'tile-value', text: value }),
+      sub ? el('div', { 'class': 'tile-sub', text: sub }) : null
+    ]);
+  }
+
+  function meter(v, total) {
+    var bar = el('span', { 'class': 'meter' });
+    var fill = el('span', { 'class': 'meter-fill' });
+    fill.style.width = Math.round(pct(v, total)) + '%';
+    bar.appendChild(fill);
+    return bar;
+  }
+
+  function statsCrumbs(path, last) {
+    var box = el('div', { 'class': 'crumbs' });
+    box.appendChild(el('a', { href: '#/' }, 'Inicio'));
+    box.appendChild(el('span', { 'class': 'sep' }, '›'));
+    box.appendChild(el('a', { href: '#/estadisticas' }, 'Estadísticas'));
+    var parts = path ? path.split('/') : [];
+    each(parts, function (p, i) {
+      box.appendChild(el('span', { 'class': 'sep' }, '›'));
+      box.appendChild(el('a', { href: '#/estadisticas/' + enc(parts.slice(0, i + 1).join('/')) }, p));
+    });
+    if (last) {
+      box.appendChild(el('span', { 'class': 'sep' }, '›'));
+      box.appendChild(el('span', null, last));
+    }
+    return box;
+  }
+
+  function td(content, cls) { return el('td', cls ? { 'class': cls } : null, content); }
+
+  function viewStats(main, arg, isTest) {
+    markActiveNav('estadisticas', null);
+    var t = isTest ? state.bank.tests[arg] : null;
+    var f = isTest ? null : state.bank.folders[arg || ''];
+    if (isTest ? !t : !f) {
+      main.appendChild(el('p', { 'class': 'empty', text: isTest ? 'No existe este test.' : 'No existe esta carpeta.' }));
+      return;
+    }
+    var qs = isTest ? t.questions : folderQuestions(f.path);
+    if (isTest) {
+      main.appendChild(statsCrumbs(t.path, t.name));
+    } else if (f.path) {
+      var parent = f.path.lastIndexOf('/') < 0 ? '' : f.path.slice(0, f.path.lastIndexOf('/'));
+      main.appendChild(statsCrumbs(parent, f.name));
+    } else {
+      main.appendChild(crumbs('', 'Estadísticas'));
+    }
+    main.appendChild(el('h1', { text: isTest ? t.name : (f.path ? f.name : 'Estadísticas') }));
+    main.appendChild(el('p', { 'class': 'subtitle', text: 'Cuentan las preguntas corregidas («Corregir» o «Corregir todas»); las que se dejan sin contestar no cuentan. ' +
+      'Dominadas: preguntas cuya última respuesta fue correcta.' }));
+    if (isTest) {
+      main.appendChild(el('div', { 'class': 'btn-row' }, el('a', { 'class': 'btn secondary small', href: '#/t/' + t.id }, 'Ir al test')));
+    }
+    errorBanner(main);
+
+    var sorted = Answers.sorted();
+    var st = scopeStats(qs, sorted);
+    var answered = st.ok + st.ko;
+    main.appendChild(el('div', { 'class': 'tiles' }, [
+      statTile('Practicadas', st.practiced + ' de ' + st.total, fmtPct(pct(st.practiced, st.total)) + ' de las preguntas'),
+      statTile('Dominadas', String(st.mastered), fmtPct(pct(st.mastered, st.total)) + ' de las preguntas'),
+      statTile('Acierto', answered ? fmtPct(pct(st.ok, answered)) : '—',
+        answered ? plural(st.ok, 'acierto', 'aciertos') + ' · ' + plural(st.ko, 'fallo', 'fallos') : 'Sin respuestas'),
+      statTile('Última vez', st.last ? fmtDate(st.last) : '—', st.last ? agoText(st.last) : 'Nunca')
+    ]));
+
+    var bk = makeBuckets(st.events.length ? st.events[0].at : '');
+    if (!st.events.length) {
+      main.appendChild(el('p', { 'class': 'empty', text: 'Todavía no has corregido ninguna pregunta de ' + (isTest ? 'este test' : (f.path ? 'esta carpeta' : 'ningún test')) + '.' }));
+    } else {
+      var rows = replay(st.events, bk.list);
+      var per = bk.step === 7 ? 'semana' : 'día';
+      addChart(main, 'Progresión', 'Porcentaje de las ' + st.total + ' preguntas, al final de cada ' + per + '.',
+        [['practiced', 'Practicadas'], ['mastered', 'Dominadas']],
+        function (box) { drawProgress(box, bk.list, rows, st.total); });
+      var p2 = addChart(main, 'Respuestas por ' + per, null, [['ok', 'Aciertos'], ['ko', 'Fallos']],
+        function (box) { drawAnswers(box, bk.list, rows); });
+      p2.appendChild(dataTable(bk.list, rows, st.total));
+    }
+
+    if (isTest) { questionTable(main, t); } else { childTable(main, f, sorted, bk.list); }
+  }
+
+  // Tabla con los datos de los gráficos (se despliega)
+  function dataTable(buckets, rows, total) {
+    var wrap = el('div', { 'class': 'data-toggle' });
+    wrap.appendChild(el('button', { type: 'button', 'class': 'btn ghost small', 'data-act': 'toggle-data' }, 'Ver los datos'));
+    var table = el('table', { 'class': 'stats-table' });
+    table.appendChild(el('tr', null, [el('th', { text: 'Periodo' }), el('th', { 'class': 'num', text: 'Aciertos' }),
+      el('th', { 'class': 'num', text: 'Fallos' }), el('th', { 'class': 'num', text: 'Acierto' }),
+      el('th', { 'class': 'num', text: 'Practicadas' }), el('th', { 'class': 'num', text: 'Dominadas' })]));
+    for (var i = rows.length - 1; i >= 0; i--) {
+      var r = rows[i];
+      var tot = r.ok + r.ko;
+      table.appendChild(el('tr', null, [td(buckets[i].label), td(String(r.ok), 'num'), td(String(r.ko), 'num'),
+        td(tot ? fmtPct(pct(r.ok, tot)) : '—', 'num'),
+        td(r.practiced + ' (' + fmtPct(pct(r.practiced, total)) + ')', 'num'),
+        td(r.mastered + ' (' + fmtPct(pct(r.mastered, total)) + ')', 'num')]));
+    }
+    wrap.appendChild(el('div', { 'class': 'table-wrap' }, table));
+    return wrap;
+  }
+
+  // Una fila por subcarpeta (tema) y por test, con su minigráfico de progresión
+  function childTable(main, f, sorted, buckets) {
+    var items = [];
+    each(f.folders, function (sub) { items.push({ name: sub.name, href: '#/estadisticas/' + enc(sub.path), qs: folderQuestions(sub.path), folder: true }); });
+    each(f.tests, function (t) { items.push({ name: t.name, href: '#/estadisticas-test/' + t.id, qs: t.questions, folder: false }); });
+    if (!items.length) { return; }
+    main.appendChild(el('h2', { text: f.folders.length ? 'Por tema' : 'Por test' }));
+    var table = el('table', { 'class': 'stats-table by-topic' });
+    table.appendChild(el('tr', null, [el('th', { text: 'Nombre' }), el('th', { text: 'Practicadas' }),
+      el('th', { 'class': 'num', text: 'Acierto' }), el('th', { 'class': 'num', text: 'Dominadas' }),
+      el('th', { text: 'Progresión' }), el('th', { text: 'Última vez' })]));
+    each(items, function (it) {
+      var st = scopeStats(it.qs, sorted);
+      var answered = st.ok + st.ko;
+      var spark = st.events.length ? sparkline(replay(st.events, buckets), st.total) : null;
+      table.appendChild(el('tr', null, [
+        td(el('a', { href: it.href, 'class': it.folder ? 'is-folder' : null }, it.name), 'name'),
+        td([meter(st.practiced, st.total), el('span', { 'class': 'meter-text', text: st.practiced + '/' + st.total })], 'nowrap'),
+        td(answered ? fmtPct(pct(st.ok, answered)) : '—', 'num'),
+        td(st.events.length ? fmtPct(pct(st.mastered, st.total)) : '—', 'num'),
+        td(spark || el('span', { 'class': 'muted', text: '—' })),
+        td(st.last ? fmtDate(st.last) : el('span', { 'class': 'muted', text: 'Nunca' }), 'nowrap')
+      ]));
+    });
+    main.appendChild(el('div', { 'class': 'table-wrap' }, table));
+  }
+
+  // En un test: una fila por pregunta
+  function questionTable(main, t) {
+    if (!t.questions.length) { return; }
+    main.appendChild(el('h2', { text: 'Por pregunta' }));
+    var table = el('table', { 'class': 'stats-table by-question' });
+    table.appendChild(el('tr', null, [el('th', { text: 'Pregunta' }), el('th', { 'class': 'num', text: 'Aciertos' }),
+      el('th', { 'class': 'num', text: 'Fallos' }), el('th', { text: 'Última vez' }), el('th', { text: 'Última respuesta' })]));
+    each(t.questions, function (q) {
+      var h = questionHistory(q.id);
+      var lastRes = h.lastOk === null ? el('span', { 'class': 'muted', text: q.answer ? '—' : 'Anulada' })
+        : el('span', { 'class': h.lastOk ? 'h-ok' : 'h-ko', text: h.lastOk ? '✓ Acierto' : '✗ Fallo' });
+      var text = q.text.length > 110 ? q.text.slice(0, 107) + '…' : q.text;
+      table.appendChild(el('tr', null, [
+        td([el('b', { text: q.label + '. ' }), text], 'name'),
+        td(String(h.ok), 'num'),
+        td(String(h.ko), 'num'),
+        td(h.last ? fmtDate(h.last) : el('span', { 'class': 'muted', text: 'Nunca' }), 'nowrap'),
+        td(lastRes, 'nowrap')
+      ]));
+    });
+    main.appendChild(el('div', { 'class': 'table-wrap' }, table));
   }
 
   /* ---------- Administración ---------- */
@@ -1609,8 +2295,8 @@
     if (l) { l.textContent = msg; }
   }
 
-  function sheetProps(title, rows) {
-    return { properties: { title: title, gridProperties: { rowCount: rows, columnCount: BANK_HEADER.length, frozenRowCount: 1 } } };
+  function sheetProps(title, rows, cols) {
+    return { properties: { title: title, gridProperties: { rowCount: rows, columnCount: cols || BANK_HEADER.length, frozenRowCount: 1 } } };
   }
 
   function writeBankValues(id, rows) {
@@ -1623,7 +2309,7 @@
   function createSheet(rows) {
     var body = {
       properties: { title: (CFG.APP_TITLE || 'Test DFG') + ' - preguntas', locale: 'es_ES' },
-      sheets: [sheetProps(BANK_SHEET, rows.length + 50), sheetProps(FAIL_SHEET, 200)]
+      sheets: [sheetProps(BANK_SHEET, rows.length + 50), sheetProps(FAIL_SHEET, 200), sheetProps(ANS_SHEET, 1000, ANS_HEADER.length)]
     };
     var newId;
     return api('POST', SHEETS_API, body).then(function (ss) {
@@ -1632,11 +2318,14 @@
       return writeBankValues(newId, rows);
     }).then(function () {
       return api('PUT', valuesUrl(newId, FAIL_SHEET + '!A1:J1') + '?valueInputOption=RAW', { values: [FAIL_HEADER] });
+    }).then(function () {
+      return api('PUT', valuesUrl(newId, ANS_SHEET + '!A1:D1') + '?valueInputOption=RAW', { values: [ANS_HEADER] });
     }).then(function () { return newId; });
   }
 
   function replaceSheet(id, rows) {
     var hadFailed = true;
+    var hadAnswers = true;
     return api('GET', SHEETS_API + '/' + enc(id) + '?fields=sheets.properties').then(function (ss) {
       var props = {};
       each((ss && ss.sheets) || [], function (sh) { props[sh.properties.title] = sh.properties; });
@@ -1662,6 +2351,10 @@
         hadFailed = false;
         reqs.push({ addSheet: sheetProps(FAIL_SHEET, 200) });
       }
+      if (!props[ANS_SHEET]) {
+        hadAnswers = false;
+        reqs.push({ addSheet: sheetProps(ANS_SHEET, 1000, ANS_HEADER.length) });
+      }
       return api('POST', SHEETS_API + '/' + enc(id) + ':batchUpdate', { requests: reqs });
     }).then(function () {
       importLog('Borrando las preguntas anteriores…');
@@ -1672,6 +2365,11 @@
     }).then(function () {
       if (!hadFailed) {
         return api('PUT', valuesUrl(id, FAIL_SHEET + '!A1:J1') + '?valueInputOption=RAW', { values: [FAIL_HEADER] });
+      }
+    }).then(function () {
+      if (!hadAnswers) {
+        Answers.missingSheet = false;
+        return api('PUT', valuesUrl(id, ANS_SHEET + '!A1:D1') + '?valueInputOption=RAW', { values: [ANS_HEADER] });
       }
     });
   }
@@ -1757,7 +2455,7 @@
         case 'menu-close': closeMenu(); break;
         case 'toggle': toggleFolder(arg); break;
         case 'check':
-          if (checkQuestion(arg, false)) { saveSession(); updateProgress(); Failed.flush(); }
+          if (checkQuestion(arg, false)) { saveSession(); updateProgress(); syncAll(); }
           break;
         case 'check-all': checkAll(); break;
         case 'reset': resetSession(); break;
@@ -1772,10 +2470,13 @@
             });
           }
           break;
+        case 'toggle-data': setClass(t.parentNode, 'open', !hasClass(t.parentNode, 'open'));
+          t.textContent = hasClass(t.parentNode, 'open') ? 'Ocultar los datos' : 'Ver los datos';
+          break;
         case 'ctx': setClass(t.parentNode, 'open', !hasClass(t.parentNode, 'open'));
           t.textContent = hasClass(t.parentNode, 'open') ? 'Ocultar enunciado del supuesto' : 'Ver enunciado del supuesto';
           break;
-        case 'retry-sync': Failed.flush(); break;
+        case 'retry-sync': syncAll(); break;
         case 'reload-bank': ssDel('bank:' + sheetId()); location.reload(); break;
         case 'create-sheet': doCreateSheet(); break;
         case 'replace-sheet': doReplaceSheet(); break;
@@ -1802,7 +2503,14 @@
     });
 
     window.addEventListener('hashchange', route);
-    window.addEventListener('online', function () { Failed.flush(); });
+    var resizeTimer = null;
+    window.addEventListener('resize', function () {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(function () {
+        each(state.charts, function (c) { if (c.box.clientWidth !== c.w) { c.draw(); } });
+      }, 150);
+    });
+    window.addEventListener('online', function () { syncAll(); });
   }
 
   document.addEventListener('DOMContentLoaded', init);

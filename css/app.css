@@ -296,6 +296,7 @@ a.card:hover { border-color: #9fb6dc; text-decoration: none; -webkit-box-shadow:
   vertical-align: -1px;
 }
 .card.failed-card { border-color: #f2c1bd; background: #fffafa; }
+.card.stats-card { border-color: #c4d5f0; background: #fafcff; }
 .pill {
   display: inline-block;
   font-size: 12px;
@@ -370,7 +371,10 @@ select {
 .q-status.blank { background: #fef7e0; color: #7a5200; }
 .q-status.na { background: #eef1f5; color: #4a5567; }
 .q-text { font-weight: 600; white-space: pre-line; margin-bottom: 10px; }
-.q-src { font-size: 13px; color: #8a94a3; margin: -4px 0 10px; }
+.q-hist { font-size: 13px; color: #5f6b7a; margin: -2px 0 10px; }
+.q-hist b { font-weight: 600; color: #3b4658; }
+.h-ok { color: #155d2b; font-weight: 600; }
+.h-ko { color: #8c1d18; font-weight: 600; }
 
 .opt {
   display: -webkit-box; display: -webkit-flex; display: flex;
@@ -507,6 +511,106 @@ select {
 .cal-legend span { display: inline-block; width: 14px; height: 14px; border: 1px solid #dde1e7; vertical-align: -2px; margin: 0 4px 0 10px; }
 .cal-legend .sw-hol { background: #fff2a8; margin-left: 0; }
 .cal-legend .sw-we { background: #f0f0f0; }
+
+/* ---------- Estadísticas ---------- */
+.tiles { margin: 16px -6px 6px; }
+.tile {
+  display: inline-block;
+  vertical-align: top;
+  width: 220px;
+  max-width: 100%;
+  margin: 0 6px 12px;
+  padding: 12px 16px;
+  background: #fff;
+  border: 1px solid #dde1e7;
+  border-radius: 12px;
+}
+.tile-label { font-size: 13px; color: #5f6b7a; }
+.tile-value { font-size: 26px; font-weight: 600; line-height: 1.25; color: #1d2330; }
+.tile-sub { font-size: 13px; color: #8a94a3; }
+@media (max-width: 899px) {
+  .tile { width: 46%; width: calc(50% - 12px); padding: 10px 12px; }
+  .tile-value { font-size: 20px; }
+  .stats-table { font-size: 13px; }
+  .stats-table .name { min-width: 130px; }
+  .stats-table td, .stats-table th { padding: 8px 6px; }
+  .by-topic .meter { display: none; }
+}
+
+.chart-panel h2 { margin-bottom: 2px; }
+.chart-panel .meta { margin-bottom: 6px; }
+.chart { position: relative; margin-top: 6px; }
+.chart-svg { display: block; overflow: visible; }
+.chart-svg .tick { font-size: 11px; fill: #5f6b7a; }
+.chart-svg .end-label { font-size: 12px; font-weight: 600; fill: #1d2330; }
+.chart-legend { font-size: 13px; color: #5f6b7a; }
+.lg-item { display: inline-block; margin-right: 16px; }
+.tip-key {
+  display: inline-block;
+  width: 10px; height: 10px;
+  border-radius: 3px;
+  margin-right: 6px;
+  vertical-align: -1px;
+}
+.tip-key.practiced { background: #1f5fbf; }
+.tip-key.mastered { background: #1e8e3e; }
+.tip-key.ok { background: #137333; }
+.tip-key.ko { background: #f28b82; }
+.chart-tip {
+  position: absolute;
+  z-index: 5;
+  pointer-events: none;
+  background: #fff;
+  border: 1px solid #dde1e7;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #1d2330;
+  white-space: nowrap;
+  -webkit-box-shadow: 0 2px 10px rgba(20, 30, 50, .12);
+  box-shadow: 0 2px 10px rgba(20, 30, 50, .12);
+}
+.chart-tip .tip-title { font-weight: 600; }
+
+.data-toggle { margin-top: 8px; }
+.data-toggle .table-wrap { display: none; margin-top: 6px; }
+.data-toggle.open .table-wrap { display: block; }
+
+.table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.stats-table {
+  width: 100%;
+  border-collapse: collapse;
+  background: #fff;
+  font-size: 14px;
+}
+.stats-table th {
+  text-align: left;
+  font-size: 12px;
+  font-weight: 600;
+  color: #5f6b7a;
+  padding: 8px 10px;
+  border-bottom: 1px solid #c2c7d0;
+  white-space: nowrap;
+}
+.stats-table td { padding: 8px 10px; border-bottom: 1px solid #e7e9ee; vertical-align: middle; }
+.stats-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.stats-table .nowrap { white-space: nowrap; }
+.stats-table .name { min-width: 200px; }
+.by-topic, .by-question { border: 1px solid #dde1e7; }
+.stats-table a.is-folder { font-weight: 600; }
+.spark { display: block; }
+.meter {
+  display: inline-block;
+  vertical-align: middle;
+  width: 70px; height: 8px;
+  margin-right: 8px;
+  border-radius: 4px;
+  background: #dfe8f6;
+  overflow: hidden;
+}
+.meter-fill { display: block; height: 8px; border-radius: 4px; background: #1f5fbf; }
+.meter-text { font-size: 13px; color: #3b4658; font-variant-numeric: tabular-nums; }
 
 .empty { text-align: center; color: #5f6b7a; padding: 40px 10px; }
 .muted { color: #8a94a3; }

@@ -36,12 +36,15 @@ const SHOTS = process.env.SHOTS; // carpeta para capturas (opcional)
       const letters = (await page.locator('.q').nth(0).locator('.opt-letter').allTextContents()).join('');
       assert(letters === 'abcd', 'options order abcd');
       const q1 = page.locator('.q').nth(0), q2 = page.locator('.q').nth(1);
+      assert((await q1.locator('.q-hist').textContent()) === 'Nunca respondida', 'history: never answered');
       await q1.locator('label.opt').nth(1).click();
       await q1.locator('[data-act=check]').click();
       assert((await q1.locator('.q-status').textContent()) === 'Incorrecta', 'q1 marked wrong');
       assert(await q1.locator('label.opt.is-correct .opt-letter').textContent() === 'a', 'correct answer a highlighted');
       assert(await q1.locator('label.opt.is-wrong .opt-letter').textContent() === 'b', 'chosen b marked wrong');
       assert((await page.textContent('#failBadge')) === '1', 'failed badge = 1');
+      const h1 = await q1.locator('.q-hist').textContent();
+      assert(h1.includes('(hoy)') && h1.includes('✓ 0 aciertos') && h1.includes('✗ 1 fallo'), 'history after failing: ' + h1);
       assert(await q1.locator('.q-tag').isVisible(), 'q1 tagged En falladas');
       await q2.locator('[data-act=check]').click();
       assert(await q2.locator('.q-hint').isVisible(), 'hint shown when no answer');
@@ -52,6 +55,10 @@ const SHOTS = process.env.SHOTS; // carpeta para capturas (opcional)
       assert((await page.textContent('.summary h2')).includes('Resultado: 1 de 30'), 'summary: ' + await page.textContent('.summary h2'));
       assert((await page.textContent('#failBadge')) === '1', 'blank answers are not added to failed');
       assert((await q2.locator('.q-status').textContent()) === 'Correcta', 'q2 correct');
+      assert((await q2.locator('.q-hist').textContent()).includes('✓ 1 acierto · ✗ 0 fallos'), 'history after a correct answer');
+      assert((await page.locator('.q').nth(2).locator('.q-hist').textContent()) === 'Nunca respondida', 'blank answers are not recorded');
+      let ans = await page.evaluate(() => JSON.parse(localStorage.getItem('tdfg:demoAnswers')));
+      assert(ans.length === 2 && ans[0][1] === tid + '-1' && ans[0][3] === 'fallo' && ans[1][3] === 'acierto' && /^\d{4}-\d\d-\d\d \d\d:\d\d$/.test(ans[0][2]), 'answers stored: ' + JSON.stringify(ans));
       await shot(page, '3-summary.png');
       await page.reload(); await page.waitForSelector('.q');
       assert((await page.locator('.q').nth(0).locator('.q-status').textContent()) === 'Incorrecta', 'state persists after reload');
@@ -60,7 +67,7 @@ const SHOTS = process.env.SHOTS; // carpeta para capturas (opcional)
       await page.goto(BASE + '#/falladas'); await page.waitForSelector('.q');
       assert((await page.locator('.q').count()) === 1, 'one failed question listed');
       const fq = page.locator('.q').nth(0);
-      assert((await fq.locator('.q-src').textContent()).startsWith('Fallada 1 vez'), 'failed meta');
+      assert((await fq.locator('.q-hist').textContent()).includes('✗ 1 fallo'), 'failed meta');
       await fq.locator('label.opt').nth(0).click();
       await page.locator('.toolbar [data-act=check-all]').click();
       await page.locator('[data-act=master-correct]').click();
@@ -89,13 +96,33 @@ const SHOTS = process.env.SHOTS; // carpeta para capturas (opcional)
       await page.reload(); await page.waitForSelector('.q');
       assert(await page.locator('.q').nth(1).locator('[data-act=review-remove]').isVisible(), 'review state persists after reload');
       await page.goto(BASE + '#/falladas'); await page.waitForSelector('.q');
-      assert((await page.locator('.q').count()) === 1 && (await page.textContent('.q-src')).startsWith('Añadida para repasar el'), 'failed view: ' + await page.textContent('.q-src'));
+      assert((await page.locator('.q').count()) === 1 && (await page.textContent('.q-hist')).startsWith('Añadida para repasar el'), 'failed view: ' + await page.textContent('.q-hist'));
       const st2 = await page.evaluate(() => JSON.parse(localStorage.getItem('tdfg:demoFailed')));
       const added = st2.filter(r => r[1] === tid + '-2')[0];
       assert(added && added[5] === 'activa' && added[6] === 0, 'stored with veces=0: ' + JSON.stringify(added && added.slice(5, 7)));
       await page.goto(BASE + '#/t/' + tid); await page.waitForSelector('.q');
       await page.locator('.q').nth(1).locator('[data-act=review-remove]').click();
       assert((await page.textContent('#failBadge')) === '0' && await page.locator('.q').nth(1).locator('[data-act=review-add]').isVisible(), 'remove (undo) works');
+
+      // estadísticas
+      await page.goto(BASE + '#/estadisticas'); await page.waitForSelector('.tiles');
+      const tiles = await page.$$eval('.tile-value', els => els.map(e => e.textContent));
+      assert(tiles[0].startsWith('2 de ') && tiles[1] === '2' && tiles[2] === '67 %', 'stats tiles: ' + tiles); // P1 fallo + acierto, P2 acierto
+      assert((await page.locator('.chart svg').count()) === 2, 'two charts drawn');
+      const topics = await page.$$eval('.by-topic td.name a', els => els.map(e => e.textContent));
+      assert(topics.join('|') === 'Batería|Exámenes|Generados|Supuestos prácticos|Test', 'per-topic rows: ' + topics);
+      assert((await page.locator('.by-topic .spark').count()) === 1, 'sparkline only where there are answers');
+      await page.locator('.chart').nth(0).hover();
+      assert(await page.locator('.chart-tip').nth(0).isVisible(), 'tooltip on hover');
+      await page.click('[data-act=toggle-data]');
+      assert(await page.locator('.data-toggle .table-wrap').isVisible(), 'data table toggles');
+      await shot(page, '6-stats.png');
+      await page.click('.by-topic a:text("Test")'); await page.waitForSelector('.tiles');
+      assert(page.url().includes('#/estadisticas/Test'), 'drill down into a folder');
+      await page.goto(BASE + '#/estadisticas-test/' + tid); await page.waitForSelector('.by-question');
+      const qr = await page.$$eval('.by-question tr', trs => trs.slice(1, 3).map(tr => [].map.call(tr.cells, c => c.textContent)));
+      assert(qr[0][1] === '1' && qr[0][2] === '1' && qr[0][4] === '✓ Acierto' && qr[1][4] === '✓ Acierto', 'per-question rows: ' + JSON.stringify(qr));
+      await shot(page, '7-stats-test.png');
 
       // calendario
       const cal = await page.$eval('a[data-nav^="t:"]:text("COMPUTO DE PLAZOS")', a => a.getAttribute('data-nav').slice(2));

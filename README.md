@@ -7,6 +7,8 @@ Web para practicar los tests y supuestos prácticos de las carpetas de PDFs, con
 - Botón **Corregir** en cada pregunta y botón **Corregir todas** en cada test.
 - Acceso solo con Google para las dos cuentas autorizadas (Alberto y Jon).
 - Sección **Preguntas falladas**: cada pregunta fallada se añade sola, y se quita con «Ya la domino» (o con «Quitar de falladas las acertadas» tras corregir).
+- En cada pregunta, la última vez que se respondió y cuántas veces se ha acertado y fallado.
+- Página **Estadísticas**: preguntas practicadas y dominadas, porcentaje de acierto y gráficos de progresión, por carpeta, tema y test (ver [Estadísticas](#estadísticas)).
 - Al corregir, una explicación breve de por qué la opción elegida es incorrecta y por qué la correcta lo es, basada solo en el temario (ver [Explicaciones por opción](#explicaciones-por-opción)).
 - HTML + JavaScript ES5 sin dependencias, compatible con iOS 9. Se publica en GitHub Pages.
 
@@ -100,6 +102,16 @@ En GitHub: **Settings → Pages → Build and deployment → Deploy from a branc
 - La sesión de Google dura una hora y se renueva sola. Las respuestas en curso se guardan en el dispositivo, así que no se pierden al recargar.
 - Al pulsar **Corregir** o **Corregir todas**, las preguntas falladas se guardan en la pestaña `falladas` de la hoja (una fila por persona y pregunta, con el número de veces que se ha fallado). Las preguntas sin contestar no cuentan como falladas. Si aciertas una pregunta por casualidad, el botón **Añadir a falladas para repasar** la mete igualmente en la lista (sin sumar un fallo).
 - Quitar una pregunta de falladas no borra la fila: la marca como `dominada`. Si se vuelve a fallar, vuelve a la lista.
+- Cada pregunta corregida (acertada o fallada) se añade como una fila a la pestaña `respuestas`: `email`, `id`, `fecha` (`AAAA-MM-DD HH:MM`) y `resultado` (`acierto` o `fallo`). Las filas nunca se modifican. Las preguntas sin contestar y las anuladas no se registran. Si la hoja se creó antes de que existiera esta pestaña, la web la crea sola la primera vez que guarda una respuesta.
+
+## Estadísticas
+
+- **En cada pregunta** se muestra «Última vez: fecha (hace N días) · ✓ aciertos · ✗ fallos», o «Nunca respondida». Los datos salen de la pestaña `respuestas`. Los fallos anteriores a esa pestaña (diciembre de 2026) solo constan en el contador `veces` de `falladas`, así que se muestra el mayor de los dos contadores.
+- **Página Estadísticas** (menú lateral, o «Estadísticas de esta carpeta» / «de este test»). Se puede bajar desde todo el temario a cada carpeta, tema y test. Para lo seleccionado muestra:
+  - **Practicadas**: preguntas respondidas al menos una vez. **Dominadas**: preguntas cuya última respuesta fue correcta. **Acierto**: aciertos entre respuestas. Los porcentajes se calculan sobre las preguntas no anuladas.
+  - **Progresión**: el porcentaje de preguntas practicadas y dominadas al final de cada día, o de cada semana si hay más de 45 días de datos. Debajo, los aciertos y fallos de cada periodo, con la tabla de datos.
+  - **Por tema** (en las carpetas): una fila por subcarpeta o test, con su minigráfico de progresión de dominadas. **Por pregunta** (en los tests): aciertos, fallos, última vez y última respuesta.
+- Solo cuentan las respuestas registradas en `respuestas`, así que la página no incluye nada anterior a diciembre de 2026.
 
 ## Añadir o corregir preguntas
 
@@ -193,7 +205,7 @@ python3 -c "import json;[print(r['id'],r['test'],r['n']) for r in json.load(open
 python3 -m http.server 8000
 ```
 
-- `http://localhost:8000/?demo`: **modo demo**, sin Google. Lee `build/preguntas.json` y guarda las falladas en el navegador. Solo funciona en `localhost`.
+- `http://localhost:8000/?demo`: **modo demo**, sin Google. Lee `build/preguntas.json` y guarda las falladas y las respuestas en el navegador. Solo funciona en `localhost`.
 - `http://localhost:8000/`: flujo real con Google (requiere haber añadido `http://localhost:8000` en el cliente OAuth).
 
 ## Pruebas automáticas
