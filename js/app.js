@@ -1661,7 +1661,14 @@
       o2.selected = true;
       sel.appendChild(o2);
     }
-    main.appendChild(el('div', { 'class': 'toolbar' }, sel));
+    var bar = el('div', { 'class': 'toolbar' }, sel);
+    var visible = activeInFolder(filter);
+    if (visible.length) {
+      bar.appendChild(el('button', { type: 'button', 'class': 'btn danger small clear-failed', 'data-act': 'master-visible', 'data-arg': filter || '' },
+        filter ? 'Quitar de falladas ' + (visible.length === 1 ? 'la de esta carpeta' : 'las ' + visible.length + ' de esta carpeta')
+          : 'Vaciar la lista de falladas (' + visible.length + ')'));
+    }
+    main.appendChild(bar);
 
     if (!qs.length) {
       main.appendChild(el('div', { 'class': 'empty' }, [
@@ -1686,6 +1693,29 @@
     });
     main.appendChild(bars.bottom);
     finishSessionRender(s);
+  }
+
+  // Falladas activas de una carpeta (o todas si no hay filtro)
+  function activeInFolder(filter) {
+    var out = [];
+    each(Failed.activeQuestions(), function (q) {
+      if (!filter || q.test.path === filter || q.test.path.indexOf(filter + '/') === 0) { out.push(q); }
+    });
+    return out;
+  }
+
+  // Quita de falladas todas las visibles con el filtro actual
+  function masterVisible(filter) {
+    var qs = activeInFolder(filter);
+    if (!qs.length) { return; }
+    var msg = filter
+      ? '¿Quitar de falladas ' + (qs.length === 1 ? 'la pregunta' : 'las ' + qs.length + ' preguntas') + ' de «' + filter + '»?'
+      : '¿Vaciar la lista de falladas? Se quitarán ' + plural(qs.length, 'pregunta', 'preguntas') + '.';
+    if (!window.confirm(msg)) { return; }
+    each(qs, function (q) { Failed.master(q.id); });
+    state.failedKeep = [];
+    syncAll();
+    route();
   }
 
   function setMastered(qid, mastered) {
@@ -2463,6 +2493,7 @@
         case 'restore': setMastered(arg, false); break;
         case 'review-add': toggleReview(arg, true); break;
         case 'review-remove': toggleReview(arg, false); break;
+        case 'master-visible': masterVisible(arg || ''); break;
         case 'master-correct':
           if (state.session) {
             each(state.session.qs, function (q) {

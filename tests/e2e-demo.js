@@ -124,6 +124,33 @@ const SHOTS = process.env.SHOTS; // carpeta para capturas (opcional)
       assert(qr[0][1] === '1' && qr[0][2] === '1' && qr[0][4] === '✓ Acierto' && qr[1][4] === '✓ Acierto', 'per-question rows: ' + JSON.stringify(qr));
       await shot(page, '7-stats-test.png');
 
+      // quitar de falladas todas las visibles (con y sin filtro)
+      const rowsJson = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, '..', 'build', 'preguntas.json'), 'utf8')).rows;
+      const absRow = rowsJson.filter(r => r.type === 'pregunta' && r.test.includes('ABSTENCION') && String(r.n) === '1')[0];
+      const absTid = absRow.id.split('-')[0];
+      await page.goto(BASE + '#/t/' + tid); await page.waitForSelector('.q');
+      await page.click('.toolbar [data-act=reset]'); await page.waitForSelector('.q');
+      await page.locator('.q').nth(0).locator('label.opt').nth(1).click(); await page.locator('.q').nth(0).locator('[data-act=check]').click();
+      await page.goto(BASE + '#/t/' + absTid); await page.waitForSelector('.q');
+      await page.locator('.q').nth(0).locator('label.opt').nth(absRow.answer === 'a' ? 1 : 0).click(); await page.locator('.q').nth(0).locator('[data-act=check]').click();
+      assert((await page.textContent('#failBadge')) === '2', 'two failed questions in two folders');
+      await page.goto(BASE + '#/falladas/Test'); await page.waitForSelector('.q');
+      assert((await page.textContent('[data-act=master-visible]')) === 'Quitar de falladas la de esta carpeta', 'filtered button label');
+      page.once('dialog', d => d.accept());
+      await page.click('[data-act=master-visible]'); await page.waitForSelector('.empty');
+      assert((await page.textContent('#failBadge')) === '1' && (await page.textContent('.empty')).includes('No hay preguntas falladas en esta carpeta'), 'only the filtered folder is cleared');
+      assert(!(await page.locator('[data-act=master-visible]').count()), 'no button when nothing is visible');
+      await page.goto(BASE + '#/falladas'); await page.waitForSelector('.q');
+      assert((await page.textContent('[data-act=master-visible]')) === 'Vaciar la lista de falladas (1)', 'unfiltered button label');
+      page.once('dialog', d => d.dismiss());
+      await page.click('[data-act=master-visible]');
+      assert((await page.textContent('#failBadge')) === '1', 'cancelling keeps the list');
+      page.once('dialog', d => d.accept());
+      await page.click('[data-act=master-visible]'); await page.waitForSelector('.empty');
+      assert((await page.textContent('#failBadge')) === '0' && (await page.textContent('.empty')).includes('No tienes'), 'whole list emptied');
+      const st3 = await page.evaluate(() => JSON.parse(localStorage.getItem('tdfg:demoFailed')));
+      assert(st3.every(r => r[5] === 'dominada'), 'all rows stored as dominada');
+
       // calendario
       const cal = await page.$eval('a[data-nav^="t:"]:text("COMPUTO DE PLAZOS")', a => a.getAttribute('data-nav').slice(2));
       await page.goto(BASE + '#/t/' + cal); await page.waitForSelector('.cal');
