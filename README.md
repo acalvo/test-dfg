@@ -35,7 +35,7 @@ tests/              pruebas automáticas (Node + Playwright)
 content/            PDFs de los tests y supuestos, y transcripciones de los exámenes (no se publica)
 originales/         PDFs originales de los exámenes, que el parser no lee (no se publica)
 build/              preguntas extraídas (no se publica)
-docs/               temario en PDF, fuente única de las explicaciones (no se publica)
+docs/               temario en PDF (DFG/ y GV/), fuente única de las explicaciones (no se publica)
 extra/explicaciones explicaciones por opción, un fichero por test (no se publica)
 extra/generados     fuentes de los tests generados: preguntas, respuesta y explicaciones juntas (no se publica)
 resumen/            PDF resumen con lo más importante resaltado, del que salen los tests generados (no se publica)
@@ -117,7 +117,11 @@ En GitHub: **Settings → Pages → Build and deployment → Deploy from a branc
 
 ## Explicaciones por opción
 
-> **La Batería y los exámenes de `Exámenes/GV OPES` no llevan explicaciones**, por decisión expresa: no hay que generarlas (el contenido de los del Gobierno Vasco no está en el temario). Está registrado en `SIN_EXPLICACIONES` (`tools/add_extras.py`); si se añadiera un fichero de explicaciones para ellos, el script avisa y lo ignora. Las explicaciones son para los tests y supuestos de `Test/` y `Supuestos prácticos/`. Los exámenes de `Exámenes/DFG OPES` sí las llevan; como mezclan normas, cada explicación cita la norma y el tema. Las preguntas sobre el EBEP se explican con la Ley 11/2022, de Empleo Público Vasco (Temas 27-29), y las de la Ley 38/2003 con la NF 3/2007 (Temas 25-26), con un «Ojo:» donde difieren.
+> **La Batería no lleva explicaciones**, por decisión expresa: no hay que generarlas. Está registrado en `SIN_EXPLICACIONES` (`tools/add_extras.py`); si se añadiera un fichero de explicaciones para ella, el script avisa y lo ignora. Las explicaciones son para los tests y supuestos de `Test/` y `Supuestos prácticos/` y para los exámenes. Los exámenes de `Exámenes/DFG OPES` mezclan normas, así que cada explicación cita la norma y el tema. Las preguntas sobre el EBEP se explican con la Ley 11/2022, de Empleo Público Vasco (Temas 27-29), y las de la Ley 38/2003 con la NF 3/2007 (Temas 25-26), con un «Ojo:» donde difieren.
+>
+> Los exámenes de `Exámenes/GV OPES` se explican con el temario del Gobierno Vasco (`docs/GV/`), y su «Tema N» es el de ese temario. Como allí hay números repetidos, se añade el asunto: Tema 17 (transparencia) y Tema 17 (empleo público), Tema 18 (acceso al empleo) y Tema 18 (comunicación), Tema 22 (gastos) y Tema 22 (legalizaciones). Son exámenes antiguos (2008-2022): las normas derogadas que citan (Ley 30/1992, Ley 11/2007, LOPD de 1999, Ley 6/1989, Ley 4/2005, Decreto 86/1997) se explican con las que las sustituyen en el temario, con un «Ojo:» donde cambia algo.
+>
+> Algunas preguntas de `Test/`, `Supuestos prácticos/` y `Exámenes/DFG OPES` cuyo contenido no está en el temario DFG se explican con el temario GV. En ellas se cita «temario GV, Tema N», para no confundirlo con los temas DFG, y la cabecera del fichero lo indica.
 
 Cada test original tiene (o puede tener) un fichero `extra/explicaciones/<id del test>.txt`. El id del test son los 10 primeros caracteres del `id` de sus preguntas (`<id del test>-<número>`); la primera línea del fichero es un comentario con el nombre del test.
 
@@ -131,29 +135,35 @@ c) ...
 ```
 
 - Se guardan en la columna `explicaciones` de la hoja. Tras cambiarlas: `python3 tools/add_extras.py` y **Administración → Reemplazar las preguntas de la hoja actual** con el nuevo `build/preguntas.json`. El script avisa si falta alguna opción o si una pregunta no existe.
-- **Fuente**: solo el temario de `docs/` (subcarpetas `Temas Antonio/` y `Temas Mario/`). Si una pregunta no se puede resolver con el temario, no se explica y se indica en un comentario `//` al principio del fichero. No se usan conocimientos externos.
+- **Fuente**: solo el temario de `docs/`: el de la Diputación Foral de Gipuzkoa en `docs/DFG/` (`Temas Antonio/` y `Temas Mario/`) y el del Gobierno Vasco en `docs/GV/` (`TEMAS/`, `TEMAS NUEVOS/` y `TEMAS POR VUESTRA CUENTA/`). Si una pregunta no se puede resolver con el temario, no se explica y se indica en un comentario `//` al principio del fichero. No se usan conocimientos externos.
 - **Estilo**: una o dos frases por opción, empezando por el artículo (`Art. X:`), o por `Tema N, <norma>, art. X:` cuando la norma no es la del test. En las preguntas «señala la incorrecta» se usa «es la incorrecta» / «así que no es la que se busca». En las de «todas son correctas» la parcial dice «es correcta, pero también las demás; la respuesta completa es la d)».
 - **Discrepancias**: cuando la solución oficial contradice el temario, la explicación lo dice con «Ojo:» y no se cambia la respuesta oficial. Para encontrarlas: `grep -n "Ojo" extra/explicaciones/*.txt`.
 
 ### Cobertura (diciembre de 2026)
 
-940 de las 989 preguntas de `Test/` y `Supuestos prácticos/` tienen explicación, y 150 de las 170 de `Exámenes/DFG OPES` (la Batería y `Exámenes/GV OPES` no llevan, ver arriba). Faltan, porque su contenido no está en `docs/`:
+| Grupo | Con explicación |
+|---|---|
+| `Test/` y `Supuestos prácticos/` | 974 de 989 |
+| `Exámenes/DFG OPES` | 164 de 170 (1 anulada) |
+| `Exámenes/GV OPES` | 266 de 393 (9 anuladas) |
+| `Generados/` | 949 de 949 |
+
+La Batería no lleva (ver arriba). Faltan, porque su contenido no está en ninguno de los dos temarios:
 
 | Test | Preguntas | Falta en el temario |
 |---|---|---|
-| SUPUESTOS NF 4-2007 - EJECUCIÓN DEL GASTO | todas (18) | fases de ejecución del gasto de la NF 4/2007 |
-| SUPUESTOS NF 4-2007 - ESTRUCTURA PRESUPUESTARIA | 1, 7-14, 18, 22-25 | normativa presupuestaria local (presupuesto de un ayuntamiento) |
-| SUPUESTOS LEY 40-2015 - RESPONSABILIDAD PATRIMONIAL | 33-40 | arts. 32-37 de la Ley 40/2015 y la LOPJ |
-| TEST NF 6-2005 - ORGANIZACIÓN INSTITUCIONAL DFG | 35-38 | incompatibilidades tras el cese y Ley de Territorios Históricos |
-| TEST NF 4-2007 - RÉGIMEN FINANCIERO Y PRESUPUESTARIO | 33-35 | momento de la disposición del gasto en contratos y subvenciones; fiscalización |
-| TEST LEY 9-2017 - EXPEDIENTE Y CONTRATOS MENORES | 8-9 | art. 63.4 de la Ley 9/2017 |
-| OPE 2019 - ADMINISTRATIVO - PROMOCION INTERNA | 25, 33, 39, 43, 49, 56, 65 | igualdad (NF 2/2015), arts. 25, 30 y 36 de la Ley 40/2015, efectos de la sede electrónica |
-| OPE 2022 - ADMINISTRATIVO | 4, 12, 14-16, 19, 22, 26, 29, 48, 56, 80 (la 35 está anulada) | EBEP (permisos, retribuciones, OEP), LBRL, Ley 4/2005, potestad sancionadora, clases de perfiles lingüísticos |
+| SUPUESTOS NF 4-2007 - ESTRUCTURA PRESUPUESTARIA | 1, 7-14, 18, 22, 23, 25 | normativa presupuestaria local (presupuesto de un ayuntamiento) |
+| TEST NF 6-2005 - ORGANIZACIÓN INSTITUCIONAL DFG | 35 | incompatibilidades tras el cese |
+| TEST LEY 9-2017 - EXPEDIENTE Y CONTRATOS MENORES | 9 | art. 63.4 de la Ley 9/2017 (importe con o sin IVA) |
+| OPE 2019 - ADMINISTRATIVO - PROMOCION INTERNA | 33, 43 | ámbito de la NF 2/2015 de igualdad, efectos de la sede electrónica |
+| OPE 2022 - ADMINISTRATIVO | 26, 48, 56 (la 35 está anulada) | LBRL (delegación en diputaciones, entidades territoriales), publicación de la OEP |
+
+En los exámenes de `Exámenes/GV OPES` faltan sobre todo preguntas de informática y ofimática, contratos, normas antiguas sin equivalente en el temario y archivo según la organización de entonces; la lista de cada examen está en la cabecera de su fichero de explicaciones.
 
 Si se añade al temario un tema que cubra alguno de estos huecos, se pueden completar los ficheros correspondientes. Para ver qué preguntas no tienen explicación:
 
 ```sh
-python3 -c "import json;[print(r['id'],r['test']) for r in json.load(open('build/preguntas.json'))['rows'] if r['type']=='pregunta' and not r['explanations'] and not r['path'].startswith(('Batería','Exámenes/GV OPES'))]"
+python3 -c "import json;[print(r['id'],r['test'],r['n']) for r in json.load(open('build/preguntas.json'))['rows'] if r['type']=='pregunta' and not r['explanations'] and r['answer']!='X' and not r['path'].startswith('Batería')]"
 ```
 
 ## Particularidades de los PDFs
