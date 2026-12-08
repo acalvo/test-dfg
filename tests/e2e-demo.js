@@ -151,6 +151,38 @@ const SHOTS = process.env.SHOTS; // carpeta para capturas (opcional)
       const st3 = await page.evaluate(() => JSON.parse(localStorage.getItem('tdfg:demoFailed')));
       assert(st3.every(r => r[5] === 'dominada'), 'all rows stored as dominada');
 
+      // en falladas, las preguntas de un supuesto práctico llevan delante el enunciado entero
+      const supQ = rowsJson.filter(r => r.type === 'pregunta' && r.path.startsWith('Supuestos prácticos') && r.test.includes('PROCEDIMIENTO SAN') && String(r.n) === '1')[0];
+      const supCtx = rowsJson.filter(r => r.type === 'contexto' && r.id.split('-')[0] === supQ.id.split('-')[0])[0];
+      await page.goto(BASE + '#/t/' + supQ.id.split('-')[0]); await page.waitForSelector('.q');
+      await page.locator('.q').nth(0).locator('label.opt').nth(supQ.answer === 'a' ? 1 : 0).click(); await page.locator('.q').nth(0).locator('[data-act=check]').click();
+      await page.goto(BASE + '#/falladas'); await page.waitForSelector('.q');
+      const sq = page.locator('.q').nth(0);
+      assert(await sq.locator('.ctx').isVisible() && !(await sq.locator('[data-act=ctx]').count()), 'supuesto shown without toggle');
+      assert((await sq.locator('.ctx p').allTextContents()).join('\n\n') === supCtx.text, 'whole supuesto text shown');
+      assert(await sq.evaluate(e => e.querySelector('.ctx').compareDocumentPosition(e.querySelector('.q-text')) & 4), 'supuesto before the question');
+      await shot(page, '8-failed-supuesto.png');
+      // varios supuestos en un test: uno nuevo sustituye al anterior; «Supongamos…» lo amplía
+      const ctxOf = (tid, n) => page.evaluate(([t, k]) => {
+        const qs = document.querySelectorAll('.q');
+        return [].map.call(qs[k].querySelectorAll('.ctx p'), p => p.textContent).join('\n\n');
+      }, [tid, n]);
+      for (const [tname, nq, expect] of [['SOLICITUDES SUBSA', '11', ['c1']], ['SOLICITUDES SUBSA', '12', ['c2']], ['SUBSANACION Y SILENCIO', '7', ['c1', 'c2']]]) {
+        const row = rowsJson.filter(r => r.type === 'pregunta' && r.test.includes(tname) && !r.test.includes('ADMINISTRATIVO') && String(r.n) === nq)[0];
+        const base = row.id.split('-')[0];
+        page.once('dialog', d => d.accept());
+        await page.click('[data-act=master-visible]'); await page.waitForSelector('.empty');
+        await page.goto(BASE + '#/t/' + base); await page.waitForSelector('.q');
+        await page.click('.toolbar [data-act=reset]'); await page.waitForSelector('.q');
+        const card = page.locator('#q-' + row.id);
+        await card.locator('label.opt').nth(row.answer === 'a' ? 1 : 0).click(); await card.locator('[data-act=check]').click();
+        await page.goto(BASE + '#/falladas'); await page.waitForSelector('.q');
+        const want = expect.map(c => rowsJson.filter(r => r.id === base + '-' + c)[0].text).join('\n\n');
+        assert((await ctxOf(base, 0)) === want, tname + ' P' + nq + ' shows ' + expect.join('+'));
+      }
+      page.once('dialog', d => d.accept());
+      await page.click('[data-act=master-visible]'); await page.waitForSelector('.empty');
+
       // calendario
       const cal = await page.$eval('a[data-nav^="t:"]:text("COMPUTO DE PLAZOS")', a => a.getAttribute('data-nav').slice(2));
       await page.goto(BASE + '#/t/' + cal); await page.waitForSelector('.cal');

@@ -475,7 +475,9 @@
         } else if (r.type === 'contexto') {
           var cItem = { kind: 'ctx', id: r.id, text: r.text };
           t.items.push(cItem);
-          ctx = ctx.concat([cItem]);
+          // un bloque que empieza por «Supongamos» amplía el supuesto anterior;
+          // cualquier otro empieza un supuesto nuevo y sustituye a los anteriores
+          ctx = /^supongamos\b/i.test(r.text) ? ctx.concat([cItem]) : [cItem];
         } else if (r.type === 'pregunta') {
           if (!r.id || bank.questions.hasOwnProperty(r.id)) { return; }
           var ans = r.answer.toLowerCase();
@@ -1275,8 +1277,11 @@
     var hist = el('div', { 'class': 'q-hist' });
     root.appendChild(hist);
 
-    if (s.mode === 'failed') {
-      if (q.ctx.length) {
+    if (s.mode === 'failed' && q.ctx.length) {
+      if (q.test.path.split('/')[0] === 'Supuestos prácticos') {
+        // en los supuestos prácticos el enunciado se muestra entero antes de cada pregunta
+        each(q.ctx, function (c) { root.appendChild(ctxBlock(c)); });
+      } else {
         var tbox = el('div', { 'class': 'ctx-toggle-box' });
         tbox.appendChild(el('button', { type: 'button', 'class': 'btn ghost small', 'data-act': 'ctx' }, 'Ver enunciado del supuesto'));
         each(q.ctx, function (c) { tbox.appendChild(ctxBlock(c)); });
