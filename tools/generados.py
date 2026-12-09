@@ -143,6 +143,11 @@ def main():
             os.remove(old)
             if os.path.exists(pdf):
                 os.remove(pdf)
+            rel_old = os.path.relpath(pdf, os.path.join(ROOT, 'content')).replace(os.sep, '/')
+            ex_old = os.path.join(ROOT, 'extra', 'explicaciones',
+                                  hashlib.sha1(nfc(rel_old).encode('utf-8')).hexdigest()[:10] + '.txt')
+            if os.path.exists(ex_old):
+                os.remove(ex_old)
     if written:
         try:
             txt_a_pdf.main(written)
