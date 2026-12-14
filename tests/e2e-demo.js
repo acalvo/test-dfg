@@ -23,7 +23,7 @@ const SHOTS = process.env.SHOTS; // carpeta para capturas (opcional)
       await page.waitForSelector('body.state-app');
       assert((await page.textContent('#main h1')).startsWith('Hola'), 'home loads');
       const tops = await page.$$eval('#main .card.folder .card-title', els => els.map(e => e.textContent));
-      assert(JSON.stringify(tops) === JSON.stringify(['Batería', 'Exámenes', 'Generados', 'Supuestos prácticos', 'Test']), 'top folders in order: ' + tops);
+      assert(JSON.stringify(tops) === JSON.stringify(['DFG', 'GV']), 'top folders in order: ' + tops);
       await shot(page, '1-home.png');
 
       // test Ley 12/2002
@@ -110,15 +110,15 @@ const SHOTS = process.env.SHOTS; // carpeta para capturas (opcional)
       assert(tiles[0].startsWith('2 de ') && tiles[1] === '2' && tiles[2] === '67 %', 'stats tiles: ' + tiles); // P1 fallo + acierto, P2 acierto
       assert((await page.locator('.chart svg').count()) === 2, 'two charts drawn');
       const topics = await page.$$eval('.by-topic td.name a', els => els.map(e => e.textContent));
-      assert(topics.join('|') === 'Batería|Exámenes|Generados|Supuestos prácticos|Test', 'per-topic rows: ' + topics);
+      assert(topics.join('|') === 'DFG|GV', 'per-topic rows: ' + topics);
       assert((await page.locator('.by-topic .spark').count()) === 1, 'sparkline only where there are answers');
       await page.locator('.chart').nth(0).hover();
       assert(await page.locator('.chart-tip').nth(0).isVisible(), 'tooltip on hover');
       await page.click('[data-act=toggle-data]');
       assert(await page.locator('.data-toggle .table-wrap').isVisible(), 'data table toggles');
       await shot(page, '6-stats.png');
-      await page.click('.by-topic a:text("Test")'); await page.waitForSelector('.tiles');
-      assert(page.url().includes('#/estadisticas/Test'), 'drill down into a folder');
+      await page.click('.by-topic a:text("DFG")'); await page.waitForSelector('.tiles');
+      assert(page.url().includes('#/estadisticas/DFG'), 'drill down into a folder');
       await page.goto(BASE + '#/estadisticas-test/' + tid); await page.waitForSelector('.by-question');
       const qr = await page.$$eval('.by-question tr', trs => trs.slice(1, 3).map(tr => [].map.call(tr.cells, c => c.textContent)));
       assert(qr[0][1] === '1' && qr[0][2] === '1' && qr[0][4] === '✓ Acierto' && qr[1][4] === '✓ Acierto', 'per-question rows: ' + JSON.stringify(qr));
@@ -134,7 +134,7 @@ const SHOTS = process.env.SHOTS; // carpeta para capturas (opcional)
       await page.goto(BASE + '#/t/' + absTid); await page.waitForSelector('.q');
       await page.locator('.q').nth(0).locator('label.opt').nth(absRow.answer === 'a' ? 1 : 0).click(); await page.locator('.q').nth(0).locator('[data-act=check]').click();
       assert((await page.textContent('#failBadge')) === '2', 'two failed questions in two folders');
-      await page.goto(BASE + '#/falladas/Test'); await page.waitForSelector('.q');
+      await page.goto(BASE + '#/falladas/' + encodeURIComponent('DFG/Test')); await page.waitForSelector('.q');
       assert((await page.textContent('[data-act=master-visible]')) === 'Quitar de falladas la de esta carpeta', 'filtered button label');
       page.once('dialog', d => d.accept());
       await page.click('[data-act=master-visible]'); await page.waitForSelector('.empty');
@@ -152,7 +152,7 @@ const SHOTS = process.env.SHOTS; // carpeta para capturas (opcional)
       assert(st3.every(r => r[5] === 'dominada'), 'all rows stored as dominada');
 
       // en falladas, las preguntas de un supuesto práctico llevan delante el enunciado entero
-      const supQ = rowsJson.filter(r => r.type === 'pregunta' && r.path.startsWith('Supuestos prácticos') && r.test.includes('PROCEDIMIENTO SAN') && String(r.n) === '1')[0];
+      const supQ = rowsJson.filter(r => r.type === 'pregunta' && r.path.startsWith('DFG/Supuestos prácticos') && r.test.includes('PROCEDIMIENTO SAN') && String(r.n) === '1')[0];
       const supCtx = rowsJson.filter(r => r.type === 'contexto' && r.id.split('-')[0] === supQ.id.split('-')[0])[0];
       await page.goto(BASE + '#/t/' + supQ.id.split('-')[0]); await page.waitForSelector('.q');
       await page.locator('.q').nth(0).locator('label.opt').nth(supQ.answer === 'a' ? 1 : 0).click(); await page.locator('.q').nth(0).locator('[data-act=check]').click();

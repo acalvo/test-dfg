@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
 """
-Genera la categoría **Generados** del menú: tests redactados a partir de lo resaltado
+Genera las carpetas **Generados** del menú (DFG/Generados y GV/Generados): tests redactados a partir de lo resaltado
 (negrita o subrayado de color) en el resumen de `resumen/` (no se publica).
 
 Cada test se escribe en un único fichero fuente, con las preguntas, la respuesta y la
 explicación de cada opción juntas:
 
-    extra/generados/<Tema>/<Test>.txt
+    extra/generados/<DFG|GV>/<Tema>/<Test>.txt
 
 y este script lo separa en los dos formatos que ya usa el resto de la web:
 
-    content/Generados/<Tema>/<Test>.txt   transcripción (formato de tools/txt_a_pdf.py)
-    content/Generados/<Tema>/<Test>.pdf   PDF que lee tools/parse_pdfs.py
-    extra/explicaciones/<id>.txt          explicaciones por opción (tools/add_extras.py)
+    content/<DFG|GV>/Generados/<Tema>/<Test>.txt   transcripción (formato de tools/txt_a_pdf.py)
+    content/<DFG|GV>/Generados/<Tema>/<Test>.pdf   PDF que lee tools/parse_pdfs.py
+    extra/explicaciones/<id>.txt                   explicaciones por opción (tools/add_extras.py)
 
 Uso:
     .venv/bin/python tools/generados.py     # todos los ficheros de extra/generados
@@ -34,7 +34,6 @@ Formato del fichero fuente (UTF-8):
     se sobrescribe cada vez, así que se corrigen en el fichero fuente.
 """
 import glob
-import hashlib
 import os
 import re
 import sys
@@ -42,8 +41,10 @@ import unicodedata
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import rutas  # noqa: E402
 SRC = os.path.join(ROOT, 'extra', 'generados')
 CATEGORY = 'Generados'
+ORGS = ('DFG', 'GV')  # primer nivel de extra/generados y de content
 
 RE_Q = re.compile(r'^(\d+)\.-\s*(.+)$')
 RE_O = re.compile(r'^(\*?)([a-h])\)\s*(.+?)\s*\|\|\s*(.+)$')
@@ -101,17 +102,22 @@ def main():
     if not sources:
         print('No hay ficheros en %s' % os.path.relpath(SRC, ROOT))
         return
-    out_dir = os.path.join(ROOT, 'content', CATEGORY)
     written, failed = [], False
     for src in sources:
-        rel = nfc(os.path.relpath(src, SRC))
+        rel = nfc(os.path.relpath(src, SRC)).replace(os.sep, '/')
+        org, _, sub = rel.partition('/')
+        if org not in ORGS or not sub:
+            print('ERROR  %s: tiene que estar en extra/generados/DFG/ o extra/generados/GV/' % rel)
+            failed = True
+            continue
         try:
             head, qs = read_source(src)
         except ValueError as e:
             print('ERROR  %s' % e)
             failed = True
             continue
-        txt = os.path.join(out_dir, rel)
+        pdf_rel = '%s/%s/%s' % (org, CATEGORY, re.sub(r'\.txt$', '.pdf', sub))
+        txt = os.path.join(ROOT, 'content', re.sub(r'\.pdf$', '.txt', pdf_rel))
         os.makedirs(os.path.dirname(txt), exist_ok=True)
         lines = ['# Generado por tools/generados.py desde extra/generados/%s: no editar aquí.' % rel]
         lines += head + ['']
@@ -124,8 +130,7 @@ def main():
         with open(txt, 'w', encoding='utf-8') as fh:
             fh.write('\n'.join(lines) + '\n')
         # Mismo id que le dará tools/parse_pdfs.py (ruta del PDF dentro de content/)
-        pdf_rel = nfc('%s/%s' % (CATEGORY, re.sub(r'\.txt$', '.pdf', rel).replace(os.sep, '/')))
-        tid = hashlib.sha1(pdf_rel.encode('utf-8')).hexdigest()[:10]
+        tid = rutas.test_id(pdf_rel)
         ex = ['// %s (%s)' % (os.path.splitext(os.path.basename(rel))[0], os.path.dirname(pdf_rel)),
               '// Generado por tools/generados.py desde extra/generados/%s: no editar aquí.' % rel]
         for q in qs:
@@ -136,7 +141,10 @@ def main():
         written.append(txt)
     # Quita los generados cuyo fichero fuente ya no existe
     keep = set(os.path.normcase(p) for p in written)
-    for old in glob.glob(os.path.join(out_dir, '**', '*.txt'), recursive=True):
+    olds = []
+    for org in ORGS:
+        olds += glob.glob(os.path.join(ROOT, 'content', org, CATEGORY, '**', '*.txt'), recursive=True)
+    for old in olds:
         if os.path.normcase(old) not in keep and not failed:
             pdf = re.sub(r'\.txt$', '.pdf', old)
             print('Quitado %s (ya no está en extra/generados)' % os.path.relpath(old, ROOT))
@@ -144,8 +152,7 @@ def main():
             if os.path.exists(pdf):
                 os.remove(pdf)
             rel_old = os.path.relpath(pdf, os.path.join(ROOT, 'content')).replace(os.sep, '/')
-            ex_old = os.path.join(ROOT, 'extra', 'explicaciones',
-                                  hashlib.sha1(nfc(rel_old).encode('utf-8')).hexdigest()[:10] + '.txt')
+            ex_old = os.path.join(ROOT, 'extra', 'explicaciones', rutas.test_id(rel_old) + '.txt')
             if os.path.exists(ex_old):
                 os.remove(ex_old)
     if written:

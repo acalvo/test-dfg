@@ -2,7 +2,7 @@
 
 Web para practicar los tests y supuestos prácticos de las carpetas de PDFs, con:
 
-- Menú con la misma estructura de carpetas que `content/`: **Batería**, **Exámenes**, **Generados**, **Supuestos prácticos** y **Test**.
+- Menú con la misma estructura de carpetas que `content/`, dividido en **DFG** (Diputación Foral de Gipuzkoa: Batería, Exámenes, Generados, Supuestos prácticos y Test) y **GV** (Gobierno Vasco: Exámenes y Generados).
 - Preguntas y respuestas en el mismo orden que los PDFs (incluidos los enunciados de los supuestos y el calendario del supuesto de cómputo de plazos).
 - Botón **Corregir** en cada pregunta y botón **Corregir todas** en cada test.
 - Acceso solo con Google para las dos cuentas autorizadas (Alberto y Jon).
@@ -32,9 +32,10 @@ js/app.js           aplicación
 tools/parse_pdfs.py extrae las preguntas de content/ a build/preguntas.json (y ejecuta add_extras.py)
 tools/add_extras.py añade a build/preguntas.json las explicaciones por opción de extra/
 tools/txt_a_pdf.py  convierte las transcripciones de los exámenes (content/**/*.txt) en PDFs con el formato estándar
-tools/generados.py  convierte los tests de extra/generados/ en content/Generados/ (transcripción y PDF) y sus explicaciones
+tools/generados.py  convierte los tests de extra/generados/<DFG|GV>/ en content/<DFG|GV>/Generados/ (transcripción y PDF) y sus explicaciones
+tools/rutas.py      calcula el id de cada test a partir de la ruta de su PDF (conserva los ids anteriores a la reorganización)
 tests/              pruebas automáticas (Node + Playwright)
-content/            PDFs de los tests y supuestos, y transcripciones de los exámenes (no se publica)
+content/            PDFs de los tests y supuestos, y transcripciones de los exámenes, en DFG/ y GV/ (no se publica)
 originales/         PDFs originales de los exámenes, que el parser no lee (no se publica)
 build/              preguntas extraídas (no se publica)
 docs/               temario en PDF (DFG/ y GV/), fuente única de las explicaciones (no se publica)
@@ -118,6 +119,7 @@ En GitHub: **Settings → Pages → Build and deployment → Deploy from a branc
 
 - **Nuevos PDFs**: cópialos en `content/` respetando las carpetas, vuelve a ejecutar `tools/parse_pdfs.py` y en **Administración** usa **Reemplazar las preguntas de la hoja actual**. Las preguntas falladas se conservan.
   - El identificador de cada pregunta depende de la ruta del PDF y del número de pregunta. Si renombras o mueves un PDF, sus preguntas falladas anteriores dejarán de aparecer.
+  - Excepción: la reorganización de `content/` en `DFG/` y `GV/` (diciembre de 2026) conserva los ids. `tools/rutas.py` calcula el hash con la ruta anterior (`DFG/Exámenes/` → `Exámenes/DFG OPES/`, `GV/Exámenes/` → `Exámenes/GV OPES/`, `GV/Generados/Simulacros de examen/` → `Generados/Simulacros de examen GV/` y `DFG/<resto>` → `<resto>`). Para mover otros PDFs sin perder su historial habría que añadir aquí su correspondencia.
 - **Erratas**: se pueden corregir directamente en la pestaña `preguntas` de la hoja. Columnas:
   - `tipo`: `titulo`, `contexto` (enunciado de un supuesto) o `pregunta`.
   - `opciones`: una por línea, en formato `a) texto`.
@@ -130,11 +132,11 @@ En GitHub: **Settings → Pages → Build and deployment → Deploy from a branc
 
 ## Explicaciones por opción
 
-> **La Batería no lleva explicaciones**, por decisión expresa: no hay que generarlas. Está registrado en `SIN_EXPLICACIONES` (`tools/add_extras.py`); si se añadiera un fichero de explicaciones para ella, el script avisa y lo ignora. Las explicaciones son para los tests y supuestos de `Test/` y `Supuestos prácticos/` y para los exámenes. Los exámenes de `Exámenes/DFG OPES` mezclan normas, así que cada explicación cita la norma y el tema. Las preguntas sobre el EBEP se explican con la Ley 11/2022, de Empleo Público Vasco (Temas 27-29), y las de la Ley 38/2003 con la NF 3/2007 (Temas 25-26), con un «Ojo:» donde difieren.
+> **La Batería no lleva explicaciones**, por decisión expresa: no hay que generarlas. Está registrado en `SIN_EXPLICACIONES` (`tools/add_extras.py`); si se añadiera un fichero de explicaciones para ella, el script avisa y lo ignora. Las explicaciones son para los tests y supuestos de `DFG/Test/` y `DFG/Supuestos prácticos/` y para los exámenes. Los exámenes de `DFG/Exámenes` mezclan normas, así que cada explicación cita la norma y el tema. Las preguntas sobre el EBEP se explican con la Ley 11/2022, de Empleo Público Vasco (Temas 27-29), y las de la Ley 38/2003 con la NF 3/2007 (Temas 25-26), con un «Ojo:» donde difieren.
 >
-> Los exámenes de `Exámenes/GV OPES` se explican con el temario del Gobierno Vasco (`docs/GV/`), y su «Tema N» es el de ese temario. Como allí hay números repetidos, se añade el asunto: Tema 17 (transparencia) y Tema 17 (empleo público), Tema 18 (acceso al empleo) y Tema 18 (comunicación), Tema 22 (gastos) y Tema 22 (legalizaciones). Son exámenes antiguos (2008-2022): las normas derogadas que citan (Ley 30/1992, Ley 11/2007, LOPD de 1999, Ley 6/1989, Ley 4/2005, Decreto 86/1997) se explican con las que las sustituyen en el temario, con un «Ojo:» donde cambia algo.
+> Los exámenes de `GV/Exámenes` se explican con el temario del Gobierno Vasco (`docs/GV/`), y su «Tema N» es el de ese temario. Como allí hay números repetidos, se añade el asunto: Tema 17 (transparencia) y Tema 17 (empleo público), Tema 18 (acceso al empleo) y Tema 18 (comunicación), Tema 22 (gastos) y Tema 22 (legalizaciones). Son exámenes antiguos (2008-2022): las normas derogadas que citan (Ley 30/1992, Ley 11/2007, LOPD de 1999, Ley 6/1989, Ley 4/2005, Decreto 86/1997) se explican con las que las sustituyen en el temario, con un «Ojo:» donde cambia algo.
 >
-> Algunas preguntas de `Test/`, `Supuestos prácticos/` y `Exámenes/DFG OPES` cuyo contenido no está en el temario DFG se explican con el temario GV. En ellas se cita «temario GV, Tema N», para no confundirlo con los temas DFG, y la cabecera del fichero lo indica.
+> Algunas preguntas de `DFG/Test/`, `DFG/Supuestos prácticos/` y `DFG/Exámenes` cuyo contenido no está en el temario DFG se explican con el temario GV. En ellas se cita «temario GV, Tema N», para no confundirlo con los temas DFG, y la cabecera del fichero lo indica.
 
 Cada test original tiene (o puede tener) un fichero `extra/explicaciones/<id del test>.txt`. El id del test son los 10 primeros caracteres del `id` de sus preguntas (`<id del test>-<número>`); la primera línea del fichero es un comentario con el nombre del test.
 
@@ -156,10 +158,10 @@ c) ...
 
 | Grupo | Con explicación |
 |---|---|
-| `Test/` y `Supuestos prácticos/` | 974 de 989 |
-| `Exámenes/DFG OPES` | 164 de 170 (1 anulada) |
-| `Exámenes/GV OPES` | 266 de 393 (9 anuladas) |
-| `Generados/` | 1357 de 1357 |
+| `DFG/Test/` y `DFG/Supuestos prácticos/` | 974 de 989 |
+| `DFG/Exámenes` | 164 de 170 (1 anulada) |
+| `GV/Exámenes` | 266 de 393 (9 anuladas) |
+| `DFG/Generados/` y `GV/Generados/` | 1357 de 1357 |
 
 La Batería no lleva (ver arriba). Faltan, porque su contenido no está en ninguno de los dos temarios:
 
@@ -171,24 +173,24 @@ La Batería no lleva (ver arriba). Faltan, porque su contenido no está en ningu
 | OPE 2019 - ADMINISTRATIVO - PROMOCION INTERNA | 33, 43 | ámbito de la NF 2/2015 de igualdad, efectos de la sede electrónica |
 | OPE 2022 - ADMINISTRATIVO | 26, 48, 56 (la 35 está anulada) | LBRL (delegación en diputaciones, entidades territoriales), publicación de la OEP |
 
-En los exámenes de `Exámenes/GV OPES` faltan sobre todo preguntas de informática y ofimática, contratos, normas antiguas sin equivalente en el temario y archivo según la organización de entonces; la lista de cada examen está en la cabecera de su fichero de explicaciones.
+En los exámenes de `GV/Exámenes` faltan sobre todo preguntas de informática y ofimática, contratos, normas antiguas sin equivalente en el temario y archivo según la organización de entonces; la lista de cada examen está en la cabecera de su fichero de explicaciones.
 
 Si se añade al temario un tema que cubra alguno de estos huecos, se pueden completar los ficheros correspondientes. Para ver qué preguntas no tienen explicación:
 
 ```sh
-python3 -c "import json;[print(r['id'],r['test'],r['n']) for r in json.load(open('build/preguntas.json'))['rows'] if r['type']=='pregunta' and not r['explanations'] and r['answer']!='X' and not r['path'].startswith('Batería')]"
+python3 -c "import json;[print(r['id'],r['test'],r['n']) for r in json.load(open('build/preguntas.json'))['rows'] if r['type']=='pregunta' and not r['explanations'] and r['answer']!='X' and not r['path'].startswith('DFG/Batería')]"
 ```
 
 ## Particularidades de los PDFs
 
-- `Batería.pdf` (en la raíz de `content/`) es la batería oficial de preguntas de la DFG (subgrupo C1, «GALDERA-SORTA / CONJUNTO DE PREGUNTAS»). Tiene otro formato y `tools/parse_pdfs.py` la lee aparte (`parse_bateria`):
+- `DFG/Batería.pdf` es la batería oficial de preguntas de la DFG (subgrupo C1, «GALDERA-SORTA / CONJUNTO DE PREGUNTAS»). Tiene otro formato y `tools/parse_pdfs.py` la lee aparte (`parse_bateria`):
   - Es bilingüe a dos columnas; **solo se usa el castellano** (columna derecha, x ≥ 296). El euskera se ignora.
-  - Se convierte en la carpeta **Batería** del menú, con un test por tema del índice (Tema 1 a Tema 8). Las preguntas conservan su número original (1 a 256) y las soluciones salen de la plantilla de respuestas del final.
-  - El id de cada tema es el SHA-1 de `Batería.pdf#temaN`; si se renombra el PDF, sus preguntas falladas dejarán de aparecer.
+  - Se convierte en la carpeta **DFG › Batería** del menú, con un test por tema del índice (Tema 1 a Tema 8). Las preguntas conservan su número original (1 a 256) y las soluciones salen de la plantilla de respuestas del final.
+  - El id de cada tema es el SHA-1 de `Batería.pdf#temaN` (su ruta antes de la reorganización, ver `tools/rutas.py`); si se renombra el PDF, sus preguntas falladas dejarán de aparecer.
 
-- **`Generados/`** son tests redactados a partir de lo resaltado (negrita o subrayado de color) en el PDF de `resumen/`: de 1 a 3 por tema, de 20 a 30 preguntas cada uno, y solo sobre ese contenido. Cada test se escribe en un único fichero `extra/generados/<Tema>/<Test>.txt` con las preguntas, la respuesta marcada con `*` y la explicación de cada opción (el formato está en `tools/generados.py`). `.venv/bin/python tools/generados.py` lo convierte en `content/Generados/<Tema>/<Test>.txt` + `.pdf` y en `extra/explicaciones/<id>.txt`, y valida que cada pregunta tenga una sola respuesta y una explicación por opción; después se ejecuta `tools/parse_pdfs.py` como siempre. Las correcciones se hacen en el fichero fuente, porque los generados se sobrescriben. Las explicaciones citan el artículo y, cuando se apoyan en una aclaración del resumen, «(nota del resumen)». Solo hay tests de los temas que incluye el resumen: 9-13, 15-26, 31 y 32. Además, `Generados/Simulacros de examen DFG/` tiene 4 simulacros con el formato del examen real (80 preguntas y 5 de reserva, 81 a 85). Sus preguntas son análogas a lo preguntado en las OPE 2019 y 2022 y cubren los temas 9 a 40. El número de preguntas de cada tema sigue su peso en esos exámenes, y cada explicación indica «Tema N» y el artículo. Del mismo modo, `Generados/Simulacros de examen GV/` tiene 4 simulacros del examen del Gobierno Vasco (60 preguntas y 5 de reserva, 61 a 65, como la OPE 2022), redactados a partir del temario de `docs/GV`. El peso de cada tema sale de los exámenes GV OPES de 2008, 2010, 2017 y 2022, con un mínimo de 4 preguntas por tema entre los cuatro modelos.
-- **`Exámenes/`** son exámenes oficiales de oposiciones (`DFG OPES`: Diputación Foral de Gipuzkoa; `GV OPES`: Gobierno Vasco). Los originales no tienen un formato estándar: unos están escaneados, otros son bilingües y las plantillas de respuestas van en ficheros aparte. Por eso no se leen directamente:
-  - Cada examen está **transcrito** en un `.txt` en `content/Exámenes/...`: solo la versión en castellano, con el OCR revisado a mano contra la imagen en los escaneados. Esa transcripción es la fuente de verdad: las erratas se corrigen ahí.
+- **`DFG/Generados/`** son tests redactados a partir de lo resaltado (negrita o subrayado de color) en el PDF de `resumen/`: de 1 a 3 por tema, de 20 a 30 preguntas cada uno, y solo sobre ese contenido. Cada test se escribe en un único fichero `extra/generados/DFG/<Tema>/<Test>.txt` con las preguntas, la respuesta marcada con `*` y la explicación de cada opción (el formato está en `tools/generados.py`). `.venv/bin/python tools/generados.py` lo convierte en `content/DFG/Generados/<Tema>/<Test>.txt` + `.pdf` y en `extra/explicaciones/<id>.txt`, y valida que cada pregunta tenga una sola respuesta y una explicación por opción; después se ejecuta `tools/parse_pdfs.py` como siempre. Las correcciones se hacen en el fichero fuente, porque los generados se sobrescriben. Las explicaciones citan el artículo y, cuando se apoyan en una aclaración del resumen, «(nota del resumen)». Solo hay tests de los temas que incluye el resumen: 9-13, 15-26, 31 y 32. Además, `DFG/Generados/Simulacros de examen DFG/` tiene 4 simulacros con el formato del examen real (80 preguntas y 5 de reserva, 81 a 85). Sus preguntas son análogas a lo preguntado en las OPE 2019 y 2022 y cubren los temas 9 a 40. El número de preguntas de cada tema sigue su peso en esos exámenes, y cada explicación indica «Tema N» y el artículo. Del mismo modo, `GV/Generados/Simulacros de examen/` (fuente en `extra/generados/GV/Simulacros de examen/`) tiene 4 simulacros del examen del Gobierno Vasco (60 preguntas y 5 de reserva, 61 a 65, como la OPE 2022), redactados a partir del temario de `docs/GV`. El peso de cada tema sale de los exámenes de `GV/Exámenes` de 2008, 2010, 2017 y 2022, con un mínimo de 4 preguntas por tema entre los cuatro modelos.
+- **`DFG/Exámenes/`** y **`GV/Exámenes/`** son exámenes oficiales de oposiciones (Diputación Foral de Gipuzkoa y Gobierno Vasco). Los originales no tienen un formato estándar: unos están escaneados, otros son bilingües y las plantillas de respuestas van en ficheros aparte. Por eso no se leen directamente:
+  - Cada examen está **transcrito** en un `.txt` en `content/DFG/Exámenes/` o `content/GV/Exámenes/`: solo la versión en castellano, con el OCR revisado a mano contra la imagen en los escaneados. Esa transcripción es la fuente de verdad: las erratas se corrigen ahí.
   - `.venv/bin/python tools/txt_a_pdf.py [ficheros .txt]` genera a su lado un PDF con la maquetación estándar y lo comprueba leyéndolo con `parse_pdfs.py`; `parse_pdfs.py` solo ve esos PDFs. Sin argumentos convierte todos los `.txt` de `content/`. El formato del `.txt` está al principio del script.
   - Los PDFs originales y sus plantillas están en `originales/Exámenes/`, fuera de `content/` para que el parser no los lea. En `originales/_trabajo/` quedan los borradores del OCR y los scripts auxiliares de la transcripción.
   - Las **preguntas de reserva** llevan su número normal y la nota «Pregunta de reserva.». Las **anuladas** tienen respuesta `X`. Las reservas cuya respuesta no publica la plantilla oficial (GV 2022) también figuran como anuladas, con una nota que lo explica.

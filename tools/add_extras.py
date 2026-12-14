@@ -11,7 +11,7 @@ Añade a `build/preguntas.json` las explicaciones por opción de `extra/` (no se
           a) explicación de la opción a
           b) explicación de la opción b
       Se guarda en la columna `explicaciones` de la hoja.
-      Las de los tests de content/Generados/ las escribe tools/generados.py a partir
+      Las de los tests de content/*/Generados/ las escribe tools/generados.py a partir
       de extra/generados/: no se editan a mano.
 
   SIN_EXPLICACIONES (abajo)
@@ -34,11 +34,11 @@ EXTRA = os.path.join(ROOT, 'extra')
 RE_OPT = re.compile(r'^([a-h])\)\s*(.*)$')
 
 # Carpetas sin explicaciones por decisión expresa (no generarlas):
-#   'Batería': batería oficial de preguntas de la DFG (content/Batería.pdf), añadida en
+#   'DFG/Batería': batería oficial de preguntas de la DFG (content/DFG/Batería.pdf), añadida en
 #              diciembre de 2026 solo para practicar.
-#   (Los exámenes de 'Exámenes/GV OPES' estuvieron excluidos hasta que se añadió el temario
+#   (Los exámenes de 'GV/Exámenes' estuvieron excluidos hasta que se añadió el temario
 #   del Gobierno Vasco en docs/GV, en diciembre de 2026; ahora se explican con él.)
-SIN_EXPLICACIONES = ('Batería',)
+SIN_EXPLICACIONES = ('DFG/Batería',)
 
 
 def sin_explicaciones(path):

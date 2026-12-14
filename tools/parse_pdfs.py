@@ -19,7 +19,6 @@ La batería oficial de la DFG ("CONJUNTO DE PREGUNTAS", bilingüe) tiene otro fo
 ver parse_bateria(). Solo se usa la columna en castellano y se crea una carpeta con
 un test por tema.
 """
-import hashlib
 import json
 import os
 import re
@@ -30,6 +29,7 @@ import pdfplumber
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import add_extras  # noqa: E402
+import rutas  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LEFT_MAX = 82  # x0 por debajo de esto = margen izquierdo (enunciado / contexto)
@@ -432,7 +432,7 @@ def load_tests(rel):
     folder, fname = os.path.split(rel)
     name = re.sub(r'\.pdf$', '', fname, flags=re.I)
     folder = folder.replace(os.sep, '/')
-    test_id = hashlib.sha1(rel.encode('utf-8')).hexdigest()[:10]
+    test_id = rutas.test_id(rel)  # mismo id que antes de reorganizar content/ (tools/rutas.py)
     with pdfplumber.open(os.path.join(ROOT, 'content', rel)) as pdf:
         bateria = is_bateria(pdf)
         temas = parse_bateria(pdf) if bateria else None
@@ -443,8 +443,7 @@ def load_tests(rel):
     path = (folder + '/' + name) if folder else name
     out = []
     for tm in temas:
-        key = '%s#tema%d' % (rel, tm['n'])
-        out.append({'id': hashlib.sha1(key.encode('utf-8')).hexdigest()[:10], 'path': path,
+        out.append({'id': rutas.test_id(rel, '#tema%d' % tm['n']), 'path': path,
                     'name': 'Tema %d' % tm['n'],
                     'title': 'Preguntas %d a %d' % (tm.get('first', 0), tm.get('last', 0)),
                     'subtitle': tm['desc'], 'items': tm['items'], 'problems': tm['problems']})

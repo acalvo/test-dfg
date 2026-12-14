@@ -3,7 +3,7 @@
 Convierte las transcripciones `content/**/*.txt` en PDFs con la misma maquetación que
 los tests estándar, para que `tools/parse_pdfs.py` los lea sin casos especiales.
 
-Se usa para los exámenes oficiales de `content/Exámenes/`: sus PDFs originales no
+Se usa para los exámenes oficiales de `content/DFG/Exámenes/` y `content/GV/Exámenes/`: sus PDFs originales no
 siguen el formato estándar (algunos están escaneados, otros son bilingües, y las
 soluciones vienen en una plantilla aparte). Los originales se guardan en
 `originales/` (no se publica) y lo que se corrige es la transcripción `.txt`.

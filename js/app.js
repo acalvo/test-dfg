@@ -1278,7 +1278,7 @@
     root.appendChild(hist);
 
     if (s.mode === 'failed' && q.ctx.length) {
-      if (q.test.path.split('/')[0] === 'Supuestos prácticos') {
+      if (('/' + q.test.path + '/').indexOf('/Supuestos prácticos/') >= 0) {
         // en los supuestos prácticos el enunciado se muestra entero antes de cada pregunta
         each(q.ctx, function (c) { root.appendChild(ctxBlock(c)); });
       } else {
