@@ -201,6 +201,29 @@ const SHOTS = process.env.SHOTS; // carpeta para capturas (opcional)
       await page.goto(BASE + '#/t/' + res); await page.waitForSelector('.q');
       assert((await page.locator('.q').last().locator('.q-num').textContent()) === 'Reserva', 'reserve question last');
 
+      // menú: icono de test empezado (reloj) o hecho entero (check)
+      const ico = id => page.$eval('#sidebar .tt-ico[data-tid="' + id + '"]', e => e.className + '|' + e.title);
+      await page.goto(BASE + '#/t/' + tid); await page.waitForSelector('.q');
+      assert((await ico(tid)) === 'tt-ico is-started|Empezado, sin terminar', 'started icon for a partly answered test');
+      const fresh = rowsJson.filter(r => r.type === 'titulo' && r.path === 'DFG/Test/MARIO/LEY 9-2017')[0].id;
+      assert((await ico(fresh)) === 'tt-ico|', 'no icon for an untouched test');
+      await page.goto(BASE + '#/t/' + fresh); await page.waitForSelector('.q');
+      await page.locator('.q').nth(0).locator('label.opt').nth(0).click();
+      assert((await ico(fresh)).startsWith('tt-ico is-started'), 'answer in progress (not corrected) counts as started');
+      await page.click('[data-act=reset]');
+      await page.waitForSelector('.q');
+      assert((await ico(fresh)) === 'tt-ico|', 'reset clears the in-progress icon');
+      const freshQs = rowsJson.filter(r => r.type === 'pregunta' && r.id.split('-')[0] === fresh && r.answer && r.answer !== 'X');
+      await page.evaluate(ids => {
+        const k = 'tdfg:demoAnswers';
+        const rows = JSON.parse(localStorage.getItem(k) || '[]');
+        ids.forEach(id => rows.push(['demo@localhost', id, '2026-12-01 10:00', 'acierto']));
+        localStorage.setItem(k, JSON.stringify(rows));
+      }, freshQs.map(r => r.id));
+      await page.reload(); await page.waitForSelector('body.state-app');
+      assert((await ico(fresh)) === 'tt-ico is-done|Hecho entero al menos una vez', 'done icon once every question was answered');
+      await shot(page, '8-menu-icons.png');
+
       // móvil
       const m = await browser.newContext({ ...devices['iPhone SE'] });
       const mp = await m.newPage();

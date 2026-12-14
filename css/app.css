@@ -251,7 +251,11 @@ p { margin: 0 0 12px; }
   line-height: 1.35;
 }
 .tf-name { font-weight: 600; -webkit-box-flex: 1; -webkit-flex: 1; flex: 1; }
-.tt a { margin-left: 28px; color: #3b4658; }
+.tt a { position: relative; margin-left: 28px; color: #3b4658; }
+/* estado del test (hecho / empezado), en el hueco de la izquierda para que los títulos no se muevan */
+.tt-ico { position: absolute; left: -20px; top: 7px; width: 14px; height: 14px; line-height: 0; }
+.tt-ico svg { display: block; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .tf-name:hover, .tt a:hover { background: #f0f3f8; text-decoration: none; }
 .tf-name.active, .tt a.active { background: #e4edfb; color: #174a96; }
 

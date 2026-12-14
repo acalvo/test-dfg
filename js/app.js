@@ -1012,6 +1012,7 @@
     nav.appendChild(el('div', { 'class': 'nav-sep', text: 'Opciones' }));
     nav.appendChild(navLink('#/admin', 'Administración', 'admin'));
     updateBadges();
+    refreshTreeStatus();
   }
 
   function renderTree(folder) {
@@ -1027,9 +1028,61 @@
       ul.appendChild(li);
     });
     each(folder.tests, function (t) {
-      ul.appendChild(el('li', { 'class': 'tt' }, el('a', { href: '#/t/' + t.id, 'data-nav': 't:' + t.id }, t.name)));
+      ul.appendChild(el('li', { 'class': 'tt' }, el('a', { href: '#/t/' + t.id, 'data-nav': 't:' + t.id }, [
+        el('span', { 'class': 'tt-ico', 'data-tid': t.id }), t.name])));
     });
     return ul;
+  }
+
+  // Estado de un test para el menú: 'done' si se han respondido alguna vez todas sus
+  // preguntas no anuladas (en una o varias veces, en cualquier dispositivo), 'started'
+  // si solo algunas o si hay respuestas en curso sin corregir en este dispositivo.
+  function testStatus(t) {
+    var total = 0;
+    var seen = 0;
+    each(t.questions, function (q) {
+      if (!q.answer) { return; }
+      total++;
+      var h = questionHistory(q.id);
+      if (h.ok + h.ko > 0) { seen++; }
+    });
+    if (total && seen === total) { return 'done'; }
+    if (seen) { return 'started'; }
+    var saved = lsGet('st:' + state.user.email + ':' + t.id, null);
+    for (var k in (saved && saved.sel) || {}) {
+      if (saved.sel.hasOwnProperty(k)) { return 'started'; }
+    }
+    return '';
+  }
+
+  var STATUS_ICONS = {
+    done: { title: 'Hecho entero al menos una vez', svg: [['path', { d: 'M3.5 8.5l3 3 6-7', fill: 'none', stroke: '#1e8e3e', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }]] },
+    started: { title: 'Empezado, sin terminar', svg: [
+      ['circle', { cx: '8', cy: '8', r: '6', fill: 'none', stroke: '#b06000', 'stroke-width': '1.6' }],
+      ['path', { d: 'M8 4.8V8l2.2 1.6', fill: 'none', stroke: '#b06000', 'stroke-width': '1.6', 'stroke-linecap': 'round' }]] }
+  };
+
+  function refreshTreeStatus() {
+    var nav = $('sidebar');
+    if (!nav || !state.bank || !state.user) { return; }
+    var icons = nav.querySelectorAll('.tt-ico');
+    for (var i = 0; i < icons.length; i++) {
+      var box = icons[i];
+      var t = state.bank.tests[box.getAttribute('data-tid')];
+      var st = t ? testStatus(t) : '';
+      if ((box.getAttribute('data-st') || '') === st) { continue; }
+      box.setAttribute('data-st', st);
+      clearNode(box);
+      var def = STATUS_ICONS[st];
+      if (def) {
+        var svg = svgEl('svg', { width: '14', height: '14', viewBox: '0 0 16 16', 'aria-hidden': 'true' });
+        each(def.svg, function (d) { svg.appendChild(svgEl(d[0], d[1])); });
+        box.appendChild(svg);
+        box.appendChild(el('span', { 'class': 'sr-only', text: def.title + ': ' }));
+      }
+      box.setAttribute('title', def ? def.title : '');
+      box.className = 'tt-ico' + (st ? ' is-' + st : '');
+    }
   }
 
   function toggleFolder(path, forceOpen) {
@@ -1085,6 +1138,7 @@
     var main = $('main');
     clearNode(main);
     closeMenu();
+    refreshTreeStatus();  // p. ej. tras «Volver a empezar» o borrar las respuestas en curso
     if (head === 'c') { viewFolder(main, arg); }
     else if (head === 't') { viewTest(main, arg); }
     else if (head === 'falladas') { viewFailed(main, arg); }
@@ -1264,6 +1318,7 @@
   function saveSession() {
     var s = state.session;
     if (s) { lsSet(s.key, { sel: s.sel, done: s.done }); }
+    refreshTreeStatus();
   }
 
   function questionCard(q, s) {
