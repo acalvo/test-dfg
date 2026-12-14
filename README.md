@@ -8,6 +8,7 @@ Web para practicar los tests y supuestos prácticos de las carpetas de PDFs, con
 - Acceso solo con Google para las dos cuentas autorizadas (Alberto y Jon).
 - Sección **Preguntas falladas**: cada pregunta fallada se añade sola, y se quita con «Ya la domino» (o con «Quitar de falladas las acertadas» tras corregir).
 - En cada pregunta, la última vez que se respondió y cuántas veces se ha acertado y fallado.
+- Sección **Curva del olvido**: propone repasar cada test completado a los 2, 7, 15 y 30 días (ver [Curva del olvido](#curva-del-olvido)).
 - En el ordenador, el botón ☰ de la barra superior oculta y vuelve a mostrar el menú lateral, para dejar más sitio a los tests. La elección se recuerda en cada dispositivo.
 - En el menú, junto a cada test, un check verde si se han respondido alguna vez todas sus preguntas (en una o varias veces, en cualquier dispositivo) y un reloj naranja si solo algunas, o si hay respuestas en curso sin corregir en este dispositivo.
 - Página **Estadísticas**: preguntas practicadas y dominadas, porcentaje de acierto y gráficos de progresión, por carpeta, tema y test (ver [Estadísticas](#estadísticas)).
@@ -117,6 +118,16 @@ En GitHub: **Settings → Pages → Build and deployment → Deploy from a branc
   - **Progresión**: el porcentaje de preguntas practicadas y dominadas al final de cada día, o de cada semana si hay más de 45 días de datos. Debajo, los aciertos y fallos de cada periodo, con la tabla de datos.
   - **Por tema** (en las carpetas): una fila por subcarpeta o test, con su minigráfico de progresión de dominadas. **Por pregunta** (en los tests): aciertos, fallos, última vez y última respuesta.
 - Solo cuentan las respuestas registradas en `respuestas`, así que la página no incluye nada anterior a diciembre de 2026.
+
+## Curva del olvido
+
+- Un test cuenta como **completado** el día en que se responde por primera vez la última de sus preguntas no anuladas (en una o varias veces, en cualquier dispositivo). Es el mismo criterio que el check verde del menú.
+- Desde ese día, la sección propone **repasarlo a los 2, 7, 15 y 30 días**. Un repaso cuenta cuando, desde el día en que tocaba, se han vuelto a responder todas sus preguntas, aunque sea en varias veces.
+- **Para repasar hoy** agrupa los tests por repaso (de los 2, 7, 15 o 30 días). Si un repaso se salta, el test sigue en la lista hasta que se hace; cuando ya toca el siguiente, los anteriores se dan por saltados. **Próximos repasos** muestra cuándo toca el siguiente de cada test y **Ciclo terminado**, los que ya no tienen repasos pendientes.
+- En cada tarjeta, cuatro marcas (2, 7, 15 y 30): verde si se hizo ese repaso, morada si toca hacerlo y tachada si se saltó.
+- El número junto a «Curva del olvido» en el menú es el de tests para repasar hoy.
+- Al abrir un test desde esta sección, si en ese dispositivo quedó corregido entero la vez anterior, empieza de cero. Si estaba a medias, se continúa.
+- Las fechas salen de las pestañas `respuestas` y `falladas`, así que no hace falta guardar nada más.
 
 ## Añadir o corregir preguntas
 

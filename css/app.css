@@ -314,6 +314,27 @@ a.card:hover { border-color: #9fb6dc; text-decoration: none; -webkit-box-shadow:
 }
 .card.failed-card { border-color: #f2c1bd; background: #fffafa; }
 .card.stats-card { border-color: #c4d5f0; background: #fafcff; }
+.card.review-card { border-color: #d9c7ef; background: #fdfaff; }
+.badge.review { background: #7b3fc4; }
+.badge.review.zero { background: #b7bec9; }
+.review-group { font-size: 15px; margin: 14px 0 8px; color: #4a5567; }
+.stages { display: inline-block; margin-right: 6px; white-space: nowrap; }
+.stage {
+  display: inline-block;
+  min-width: 18px;
+  padding: 0 4px;
+  margin-right: 3px;
+  border-radius: 9px;
+  border: 1px solid #c9cfd8;
+  color: #6b7686;
+  font-size: 11px;
+  line-height: 16px;
+  text-align: center;
+  font-weight: 700;
+}
+.stage.is-ok { background: #e6f4ea; border-color: #9fd3ae; color: #155d2b; }
+.stage.is-due { background: #7b3fc4; border-color: #7b3fc4; color: #fff; }
+.stage.is-skip { background: #f3f4f6; border-style: dashed; color: #9aa3af; text-decoration: line-through; }
 .pill {
   display: inline-block;
   font-size: 12px;

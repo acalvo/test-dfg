@@ -258,6 +258,45 @@ const SHOTS = process.env.SHOTS; // carpeta para capturas (opcional)
       await page.goto(BASE + '#/t/' + untouched); await page.waitForSelector('.q');
       assert((await page.evaluate(() => window.pageYOffset)) === 0, 'untouched test opens at the top');
 
+      // curva del olvido: un test completado hace 7 días (con el repaso de los 2 días hecho)
+      // y otro completado ayer
+      const dayStr = n => { const d = new Date(); d.setDate(d.getDate() - n); const p = x => (x < 10 ? '0' : '') + x;
+        return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' 09:00'; };
+      const ley9 = rowsJson.filter(r => r.type === 'titulo' && r.path === 'DFG/Test/MARIO/LEY 9-2017');
+      const [rev7, rev1] = [ley9[2].id, ley9[3].id];
+      const qsOf = tid2 => rowsJson.filter(r => r.type === 'pregunta' && r.id.split('-')[0] === tid2 && r.answer && r.answer !== 'X').map(r => r.id);
+      await page.evaluate(([a7, a5, a1]) => {
+        const k = 'tdfg:demoAnswers';
+        const rows = JSON.parse(localStorage.getItem(k) || '[]');
+        a7[0].forEach(id => rows.push(['demo@localhost', id, a7[1], 'acierto']));
+        a5[0].forEach(id => rows.push(['demo@localhost', id, a5[1], 'fallo']));
+        a1[0].forEach(id => rows.push(['demo@localhost', id, a1[1], 'acierto']));
+        localStorage.setItem(k, JSON.stringify(rows));
+      }, [[qsOf(rev7), dayStr(7)], [qsOf(rev7), dayStr(5)], [qsOf(rev1), dayStr(1)]]);
+      await page.reload(); await page.waitForSelector('body.state-app');
+      await page.goto(BASE + '#/olvido'); await page.waitForSelector('#main h1');
+      assert((await page.textContent('#main h1')) === 'Curva del olvido', 'forgetting curve page');
+      const card = id => page.locator('#main a.card[data-arg="' + id + '"]');
+      const c7 = card(rev7);
+      assert(await c7.count() === 1 && (await c7.locator('.stage').allTextContents()).join(',') === '2,7,15,30', 'test completed 7 days ago listed with its 4 stages');
+      assert((await c7.locator('.stage.is-ok').textContent()) === '2' && (await c7.locator('.stage.is-due').textContent()) === '7', '2-day review done, 7-day review due');
+      const h3 = await page.evaluate(id => { const a = document.querySelector('#main a.card[data-arg="' + id + '"]'); let n = a.parentNode.previousElementSibling; return n.textContent; }, rev7);
+      assert(h3 === 'Repaso de los 7 días', 'grouped under «Repaso de los 7 días»');
+      const c1 = card(rev1);
+      assert((await c1.textContent()).includes('Repaso de los 2 días: mañana'), 'test completed yesterday: next review tomorrow');
+      const nDue = await page.$$eval('#main h2', hs => { const h = hs[0]; let n = 0, x = h.nextElementSibling;
+        while (x && x.tagName !== 'H2') { n += x.querySelectorAll ? x.querySelectorAll('a.card').length : 0; x = x.nextElementSibling; } return n; });
+      assert((await page.textContent('#reviewBadge')) === String(nDue) && nDue >= 1, 'menu badge = tests due today (' + nDue + ')');
+      await shot(page, '10-olvido.png');
+      // al abrir un test ya corregido entero para repasarlo, empieza de cero
+      await page.evaluate(([id, qids]) => {
+        const done = {}; qids.forEach(q => { done[q] = true; });
+        localStorage.setItem('tdfg:st:demo@localhost:' + id, JSON.stringify({ sel: {}, done }));
+      }, [rev7, qsOf(rev7)]);
+      await c7.click(); await page.waitForSelector('.q');
+      assert(page.url().endsWith('#/t/' + rev7) && (await page.locator('.q-status:text("Sin contestar")').count()) === 0 &&
+        (await page.locator('.summary h2').count()) === 0, 'review opens the test from scratch');
+
       // móvil
       const m = await browser.newContext({ ...devices['iPhone SE'] });
       const mp = await m.newPage();

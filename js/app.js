@@ -760,6 +760,65 @@
     return out;
   }
 
+  /* ---------- Curva del olvido ----------
+   * Un test se completa el día en que se responde por primera vez la última de sus
+   * preguntas no anuladas. Desde ese día se proponen repasos a los 2, 7, 15 y 30 días.
+   * Un repaso cuenta cuando, desde el día en que tocaba, se han vuelto a responder todas
+   * sus preguntas (en una o varias veces). Si se salta un repaso, queda pendiente el
+   * último que ya toca y los anteriores se dan por saltados. */
+
+  var REVIEW_DAYS = [2, 7, 15, 30];
+
+  function forgettingPlan() {
+    var first = {};
+    var last = {};
+    function note(id, at) {
+      var d = String(at || '').slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) { return; }
+      if (!first[id] || d < first[id]) { first[id] = d; }
+      if (!last[id] || d > last[id]) { last[id] = d; }
+    }
+    each(Answers.log, function (op) { note(op.id, op.at); });
+    for (var fid in Failed.map) {
+      if (Failed.map.hasOwnProperty(fid) && Failed.map[fid].veces > 0) {
+        note(fid, Failed.map[fid].primera);
+        note(fid, Failed.map[fid].ultima);
+      }
+    }
+    var todayKey = dayKey(today());
+    var plan = { due: [], upcoming: [], finished: [], completed: 0 };
+    each(state.bank.testList, function (t) {
+      var done = '';   // día en que se completó
+      var since = '';  // desde este día se han vuelto a responder todas
+      var n = 0;
+      for (var i = 0; i < t.questions.length; i++) {
+        var q = t.questions[i];
+        if (!q.answer) { continue; }
+        if (!first[q.id]) { return; }
+        n++;
+        if (first[q.id] > done) { done = first[q.id]; }
+        if (!since || last[q.id] < since) { since = last[q.id]; }
+      }
+      if (!n) { return; }
+      plan.completed++;
+      var d0 = parseDay(done);
+      var item = { test: t, done: done, stages: [], pending: null, next: null };
+      each(REVIEW_DAYS, function (days) {
+        var due = dayKey(addDays(d0, days));
+        var st = { days: days, due: due, ok: since >= due };
+        item.stages.push(st);
+        if (due <= todayKey && !st.ok) { item.pending = st; }
+        if (due > todayKey && !item.next) { item.next = st; }
+      });
+      if (item.pending) { plan.due.push(item); }
+      else if (item.next) { plan.upcoming.push(item); }
+      else { plan.finished.push(item); }
+    });
+    plan.due.sort(function (a, b) { return a.pending.due < b.pending.due ? -1 : (a.pending.due > b.pending.due ? 1 : 0); });
+    plan.upcoming.sort(function (a, b) { return a.next.due < b.next.due ? -1 : (a.next.due > b.next.due ? 1 : 0); });
+    return plan;
+  }
+
   /* ---------- envío de las dos colas (falladas y respuestas) ---------- */
 
   var Sync = { busy: false, again: false, timer: null };
@@ -1009,6 +1068,8 @@
     nav.appendChild(navLink('#/', 'Inicio', 'home'));
     nav.appendChild(navLink('#/falladas', 'Preguntas falladas', 'falladas',
       el('span', { 'class': 'badge', id: 'failBadge' }, '0')));
+    nav.appendChild(navLink('#/olvido', 'Curva del olvido', 'olvido',
+      el('span', { 'class': 'badge', id: 'reviewBadge' }, '0')));
     nav.appendChild(navLink('#/estadisticas', 'Estadísticas', 'estadisticas'));
     nav.appendChild(el('div', { 'class': 'nav-sep', text: 'Temario' }));
     if (state.bank) { nav.appendChild(renderTree(state.bank.root)); }
@@ -1119,6 +1180,12 @@
     var n = Failed.activeQuestions().length;
     b.textContent = String(n);
     b.className = 'badge' + (n ? '' : ' zero');
+    var r = $('reviewBadge');
+    if (r && state.bank) {
+      var due = forgettingPlan().due.length;
+      r.textContent = String(due);
+      r.className = 'badge review' + (due ? '' : ' zero');
+    }
   }
 
   function closeMenu() { document.body.classList.remove('nav-open'); }
@@ -1169,6 +1236,7 @@
     if (head === 'c') { viewFolder(main, arg); }
     else if (head === 't') { viewTest(main, arg); }
     else if (head === 'falladas') { viewFailed(main, arg); }
+    else if (head === 'olvido') { viewForgetting(main); }
     else if (head === 'estadisticas') { viewStats(main, arg, false); }
     else if (head === 'estadisticas-test') { viewStats(main, arg, true); }
     else if (head === 'admin') { viewAdmin(main); }
@@ -1267,10 +1335,16 @@
     errorBanner(main);
     var n = Failed.activeQuestions().length;
     var st = scopeStats(state.bank.qList, Answers.sorted());
+    var reviewN = forgettingPlan().due.length;
     main.appendChild(el('div', { 'class': 'cards' }, [
       el('a', { 'class': 'card failed-card', href: '#/falladas' }, [
         el('div', { 'class': 'card-title', text: 'Preguntas falladas' }),
         el('div', { 'class': 'meta', text: n ? plural(n, 'pregunta pendiente', 'preguntas pendientes') + ' de repasar' : 'No tienes preguntas falladas pendientes.' })
+      ]),
+      el('a', { 'class': 'card review-card', href: '#/olvido' }, [
+        el('div', { 'class': 'card-title', text: 'Curva del olvido' }),
+        el('div', { 'class': 'meta', text: reviewN ? plural(reviewN, 'test', 'tests') + ' para repasar hoy' :
+          'Ningún test para repasar hoy.' })
       ]),
       el('a', { 'class': 'card stats-card', href: '#/estadisticas' }, [
         el('div', { 'class': 'card-title', text: 'Estadísticas' }),
@@ -1374,6 +1448,7 @@
     var s = state.session;
     if (s) { lsSet(s.key, { sel: s.sel, done: s.done }); }
     refreshTreeStatus();
+    updateBadges();
   }
 
   function questionCard(q, s) {
@@ -1726,6 +1801,98 @@
     if (!t.questions.length) { main.appendChild(el('p', { 'class': 'empty', text: 'Este test no tiene preguntas.' })); }
     main.appendChild(bars.bottom);
     finishSessionRender(s);
+  }
+
+  /* ---------- Curva del olvido ---------- */
+
+  function daysBetween(a, b) { return Math.round((parseDay(b) - parseDay(a)) / 86400000); }
+
+  // «hoy», «mañana», «en 3 días»
+  function inDaysText(key) {
+    var n = daysBetween(dayKey(today()), key);
+    return n <= 0 ? 'hoy' : (n === 1 ? 'mañana' : 'en ' + n + ' días');
+  }
+
+  function stageDots(item) {
+    var box = el('span', { 'class': 'stages' });
+    each(item.stages, function (st) {
+      var cls = st.ok ? 'is-ok' : (item.pending === st ? 'is-due' : (item.pending && st.days < item.pending.days ? 'is-skip' : ''));
+      var title = st.days + ' días: ' + (st.ok ? 'repasado' : (cls === 'is-due' ? 'toca repasarlo' : (cls === 'is-skip' ? 'no se repasó' : 'el ' + fmtDate(st.due))));
+      box.appendChild(el('span', { 'class': 'stage ' + cls, title: title }, String(st.days)));
+    });
+    return box;
+  }
+
+  function reviewCard(item, meta) {
+    var t = item.test;
+    return el('a', { 'class': 'card', href: '#/t/' + t.id, 'data-act': 'review-test', 'data-arg': t.id }, [
+      el('div', { 'class': 'card-title', text: t.name }),
+      el('div', { 'class': 'meta', text: t.path }),
+      el('div', { 'class': 'meta' }, [stageDots(item), meta])
+    ]);
+  }
+
+  function viewForgetting(main) {
+    markActiveNav('olvido', null);
+    main.appendChild(crumbs('', 'Curva del olvido'));
+    main.appendChild(el('h1', { text: 'Curva del olvido' }));
+    main.appendChild(el('p', { 'class': 'subtitle', text: 'Para no olvidar lo estudiado, repasa cada test a los 2, 7, 15 y 30 días de completarlo. ' +
+      'Un repaso cuenta cuando vuelves a contestar todas sus preguntas.' }));
+    errorBanner(main);
+    var plan = forgettingPlan();
+    if (!plan.completed) {
+      main.appendChild(el('div', { 'class': 'empty' }, el('p', { text: 'Todavía no has completado ningún test. Cuando contestes todas las preguntas de uno, aparecerá aquí para repasarlo a los 2, 7, 15 y 30 días.' })));
+      return;
+    }
+
+    main.appendChild(el('h2', { text: 'Para repasar hoy' + (plan.due.length ? ' (' + plan.due.length + ')' : '') }));
+    if (!plan.due.length) {
+      main.appendChild(el('p', { 'class': 'empty', text: 'Hoy no te toca repasar ningún test.' }));
+    }
+    each(REVIEW_DAYS, function (days) {
+      var group = [];
+      each(plan.due, function (it) { if (it.pending.days === days) { group.push(it); } });
+      if (!group.length) { return; }
+      main.appendChild(el('h3', { 'class': 'review-group', text: 'Repaso de los ' + days + ' días' }));
+      var box = el('div', { 'class': 'cards' });
+      each(group, function (it) {
+        var late = daysBetween(it.pending.due, dayKey(today()));
+        box.appendChild(reviewCard(it, ' Completado el ' + fmtDate(it.done) + ' (' + agoText(it.done) + ')' +
+          (late > 0 ? ' · tocaba el ' + fmtDate(it.pending.due) : '')));
+      });
+      main.appendChild(box);
+    });
+
+    if (plan.upcoming.length) {
+      main.appendChild(el('h2', { text: 'Próximos repasos' }));
+      var up = el('div', { 'class': 'cards' });
+      each(plan.upcoming, function (it) {
+        up.appendChild(reviewCard(it, ' Repaso de los ' + it.next.days + ' días: ' + inDaysText(it.next.due) + ' (' + fmtDate(it.next.due) + ')'));
+      });
+      main.appendChild(up);
+    }
+
+    if (plan.finished.length) {
+      main.appendChild(el('h2', { text: 'Ciclo terminado' }));
+      var fin = el('div', { 'class': 'cards' });
+      each(plan.finished, function (it) {
+        fin.appendChild(reviewCard(it, ' Completado el ' + fmtDate(it.done)));
+      });
+      main.appendChild(fin);
+    }
+  }
+
+  // Al abrir un test para repasarlo, si en este dispositivo quedó corregido entero
+  // de la vez anterior, se empieza de cero; si estaba a medias, se continúa.
+  function clearFinishedSession(id) {
+    var t = state.bank && state.bank.tests[id];
+    var key = 'st:' + state.user.email + ':' + id;
+    var saved = lsGet(key, null);
+    if (!t || !saved || !saved.done) { return; }
+    for (var i = 0; i < t.questions.length; i++) {
+      if (!saved.done[t.questions[i].id]) { return; }
+    }
+    lsDel(key);
   }
 
   /* ---------- Vista de preguntas falladas ---------- */
@@ -2604,6 +2771,7 @@
           break;
         case 'check-all': checkAll(); break;
         case 'reset': resetSession(); break;
+        case 'review-test': clearFinishedSession(arg); break;
         case 'master': setMastered(arg, true); break;
         case 'restore': setMastered(arg, false); break;
         case 'review-add': toggleReview(arg, true); break;
