@@ -151,8 +151,16 @@ const synced = () => document.body && document.body.classList.contains('state-ap
 
       // 2) token caducado: 401 -> renovación silenciosa -> se envía el cambio pendiente
       g.fail401Once = true;
-      await q(1).locator('label.opt').nth(0).click(); await q(1).locator('[data-act=check]').click();
+      await q(1).locator('[data-act=check]').scrollIntoViewIfNeeded();
+      await page.evaluate(() => window.scrollBy(0, 150));
+      await q(1).locator('label.opt').nth(0).click();
+      const yBefore = await page.evaluate(() => window.pageYOffset);
+      const authBefore = g.authCalls.length;
+      await q(1).locator('[data-act=check]').click();
       await page.waitForFunction(synced, null, { timeout: 10000 });
+      assert(g.authCalls.length === authBefore + 1, 'page reloaded through Google to renew the session');
+      const yAfter = await page.evaluate(() => window.pageYOffset);
+      assert(yBefore > 100 && Math.abs(yAfter - yBefore) < 5, 'scroll position kept across re-auth: ' + yBefore + ' -> ' + yAfter);
       const last = g.authCalls[g.authCalls.length - 1];
       assert(last.prompt === 'none' && last.login_hint === 'usuario1@example.com', 'silent re-auth with prompt=none');
       assert(page.url().includes('#/t/' + tid), 'returned to the same test after re-auth');

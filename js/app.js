@@ -36,7 +36,8 @@
     loadError: '',
     session: null,   // test o repaso en curso
     failedKeep: [],  // falladas quitadas en esta visita (siguen visibles para poder deshacer)
-    charts: []       // gráficos de la página actual (se redibujan al cambiar el ancho)
+    charts: [],      // gráficos de la página actual (se redibujan al cambiar el ancho)
+    routed: false    // ya se ha mostrado la primera página (para recuperar la posición al recargar)
   };
 
   /* =====================================================================
@@ -249,6 +250,7 @@
       else if (forceChooser) { p.prompt = 'select_account'; }
       var hint = lsGet('email', '');
       if (hint && !forceChooser) { p.login_hint = hint; }
+      saveScroll();
       location.href = AUTH_URL + '?' + toQuery(p);
       return NEVER;
     },
@@ -1171,7 +1173,20 @@
     else if (head === 'estadisticas-test') { viewStats(main, arg, true); }
     else if (head === 'admin') { viewAdmin(main); }
     else { viewHome(main); }
-    window.scrollTo(0, 0);
+    // Al cargar la página (p. ej. al volver de renovar la sesión con Google, que obliga a
+    // recargar) se vuelve a la posición en la que se estaba; al navegar, arriba del todo.
+    var y = 0;
+    if (!state.routed) {
+      var sc = ssGet('scroll', null);
+      if (sc && sc.h === location.hash) { y = sc.y || 0; }
+      state.routed = true;
+    }
+    window.scrollTo(0, y);
+  }
+
+  // Posición de la página, por pestaña (sessionStorage sobrevive a recargas y redirecciones)
+  function saveScroll() {
+    if (state.routed) { ssSet('scroll', { h: location.hash, y: window.pageYOffset || 0 }); }
   }
 
   function crumbs(path, extra) {
@@ -2627,6 +2642,13 @@
       }, 150);
     });
     window.addEventListener('online', function () { syncAll(); });
+    var scrollTimer = null;
+    window.addEventListener('scroll', function () {
+      clearTimeout(scrollTimer);
+      scrollTimer = setTimeout(saveScroll, 200);
+    });
+    window.addEventListener('pagehide', saveScroll);
+    window.addEventListener('beforeunload', saveScroll);
   }
 
   document.addEventListener('DOMContentLoaded', init);

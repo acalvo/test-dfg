@@ -237,6 +237,15 @@ const SHOTS = process.env.SHOTS; // carpeta para capturas (opcional)
       await page.click('[data-act=menu]'); await page.waitForTimeout(400);
       assert(await page.isVisible('#sidebar') && (await page.$eval('#main', e => e.getBoundingClientRect().left)) >= 310, 'sidebar shown again');
 
+      // al recargar se vuelve a la misma posición; al cambiar de página, arriba
+      await page.goto(BASE + '#/t/' + fresh); await page.waitForSelector('.q');
+      await page.evaluate(() => window.scrollTo(0, 2500)); await page.waitForTimeout(400);
+      await page.reload(); await page.waitForSelector('.q'); await page.waitForTimeout(200);
+      const yr = await page.evaluate(() => window.pageYOffset);
+      assert(Math.abs(yr - 2500) < 5, 'scroll position restored after reload: ' + yr);
+      await page.goto(BASE + '#/t/' + tid); await page.waitForSelector('.q');
+      assert((await page.evaluate(() => window.pageYOffset)) === 0, 'navigating to another page starts at the top');
+
       // móvil
       const m = await browser.newContext({ ...devices['iPhone SE'] });
       const mp = await m.newPage();
