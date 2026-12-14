@@ -165,7 +165,7 @@ c) ...
 |---|---|
 | `DFG/Test/` y `DFG/Supuestos prácticos/` | 974 de 989 |
 | `DFG/Exámenes` | 164 de 170 (1 anulada) |
-| `GV/Exámenes` | 266 de 393 (9 anuladas) |
+| `GV/Exámenes` | 280 de 407 (9 anuladas) |
 | `GV/Tests` | 1859 de 1862 (3 anuladas) |
 | `DFG/Generados/` y `GV/Generados/` | 1357 de 1357 |
 
@@ -209,6 +209,7 @@ python3 -c "import json;[print(r['id'],r['test'],r['n']) for r in json.load(open
   - Los PDFs originales y sus plantillas están en `originales/Exámenes/`, fuera de `content/` para que el parser no los lea. En `originales/_trabajo/` quedan los borradores del OCR y los scripts auxiliares de la transcripción.
   - Las **preguntas de reserva** llevan su número normal y la nota «Pregunta de reserva.». Las **anuladas** tienen respuesta `X`. Las reservas cuya respuesta no publica la plantilla oficial (GV 2022) también figuran como anuladas, con una nota que lo explica.
   - **Renumerados**: los tests tienen que empezar en la pregunta 1, así que las partes que no empiezan en 1 se han renumerado, y el subtítulo indica los números originales. En GV 2010, la prueba 2 corresponde a las preguntas 151 a 202. En GV 2022, la parte B opción 1 corresponde a las preguntas 50 a 71 y la opción 2 a las 80 a 101.
+  - GV 2026, Técnico/Técnica de Imagen (personal laboral): solo se han transcrito las preguntas 1 a 12, 31 y 41 (reserva) de la parte A, las de las materias comunes del temario. Quedan como 1 a 14, y la nota de las dos últimas indica su número en el examen.
   - DFG OPE 2019 (promoción interna): la plantilla publicada es la **provisional**, anterior a las alegaciones.
   - DFG OPE 2022: plantilla definitiva (29/02/2024). La 35 está anulada. De las reservas (81 a 85), la 81 pasa a valorarse. Las preguntas 86 a 95 son de la prueba de desempate.
 
