@@ -8,6 +8,7 @@ Web para practicar los tests y supuestos prácticos de las carpetas de PDFs, con
 - Acceso solo con Google para las dos cuentas autorizadas (Alberto y Jon).
 - Sección **Preguntas falladas**: cada pregunta fallada se añade sola, y se quita con «Ya la domino» (o con «Quitar de falladas las acertadas» tras corregir).
 - En cada pregunta, la última vez que se respondió y cuántas veces se ha acertado y fallado.
+- En el ordenador, el botón ☰ de la barra superior oculta y vuelve a mostrar el menú lateral, para dejar más sitio a los tests. La elección se recuerda en cada dispositivo.
 - En el menú, junto a cada test, un check verde si se han respondido alguna vez todas sus preguntas (en una o varias veces, en cualquier dispositivo) y un reloj naranja si solo algunas, o si hay respuestas en curso sin corregir en este dispositivo.
 - Página **Estadísticas**: preguntas practicadas y dominadas, porcentaje de acierto y gráficos de progresión, por carpeta, tema y test (ver [Estadísticas](#estadísticas)).
 - Al corregir, una explicación breve de por qué la opción elegida es incorrecta y por qué la correcta lo es, basada solo en el temario (ver [Explicaciones por opción](#explicaciones-por-opción)).

@@ -180,7 +180,20 @@ p { margin: 0 0 12px; }
   .user-box .email { display: none; }
 }
 @media (min-width: 900px) {
-  .menu-btn { display: none; }
+  /* menú lateral ocultable (botón de la barra superior) */
+  .sidebar {
+    -webkit-transition: -webkit-transform .2s ease, visibility 0s;
+    transition: transform .2s ease, visibility 0s;
+  }
+  .nav-collapsed .sidebar {
+    -webkit-transform: translateX(-105%);
+    transform: translateX(-105%);
+    visibility: hidden;
+    -webkit-transition: -webkit-transform .2s ease, visibility 0s .2s;
+    transition: transform .2s ease, visibility 0s .2s;
+  }
+  .nav-collapsed .main { margin-left: auto; margin-right: auto; }
+  .nav-collapsed .bottombar { left: 0; }
 }
 
 /* ---------- Menú lateral ---------- */

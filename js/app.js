@@ -969,6 +969,7 @@
 
   function enterApp() {
     document.body.className = 'state-app';
+    applyNavCollapsed();
     var ub = $('userBox');
     clearNode(ub);
     ub.appendChild(el('span', { 'class': 'email', text: state.user.email }));
@@ -1119,6 +1120,30 @@
   }
 
   function closeMenu() { document.body.classList.remove('nav-open'); }
+
+  // En escritorio el menú lateral se puede ocultar para dejar más sitio a los tests;
+  // la elección se recuerda en el dispositivo. En el móvil el botón abre y cierra el menú.
+  function isDesktop() { return !window.matchMedia || window.matchMedia('(min-width: 900px)').matches; }
+
+  function applyNavCollapsed() {
+    var collapsed = !!lsGet('navCollapsed', false);
+    setClass(document.body, 'nav-collapsed', collapsed);
+    var btn = document.querySelector('.menu-btn');
+    if (btn && isDesktop()) {
+      btn.setAttribute('aria-label', collapsed ? 'Mostrar menú' : 'Ocultar menú');
+      btn.setAttribute('title', collapsed ? 'Mostrar menú' : 'Ocultar menú');
+      btn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+    }
+  }
+
+  function toggleMenu() {
+    if (isDesktop()) {
+      lsSet('navCollapsed', !lsGet('navCollapsed', false));
+      applyNavCollapsed();
+    } else {
+      document.body.classList.toggle('nav-open');
+    }
+  }
 
   /* =====================================================================
    * Rutas
@@ -2541,7 +2566,7 @@
         case 'login-consent': Auth.start(false, false, true); break;
         case 'logout': logout(); break;
         case 'reload-page': location.reload(); break;
-        case 'menu': document.body.classList.toggle('nav-open'); break;
+        case 'menu': toggleMenu(); break;
         case 'menu-close': closeMenu(); break;
         case 'toggle': toggleFolder(arg); break;
         case 'check':

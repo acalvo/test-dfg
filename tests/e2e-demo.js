@@ -224,6 +224,19 @@ const SHOTS = process.env.SHOTS; // carpeta para capturas (opcional)
       assert((await ico(fresh)) === 'tt-ico is-done|Hecho entero al menos una vez', 'done icon once every question was answered');
       await shot(page, '8-menu-icons.png');
 
+      // escritorio: el menú lateral se oculta y se vuelve a mostrar, y se recuerda
+      assert(await page.isVisible('[data-act=menu]') && (await page.getAttribute('[data-act=menu]', 'aria-label')) === 'Ocultar menú', 'menu toggle visible on desktop');
+      await page.click('[data-act=menu]'); await page.waitForTimeout(400);
+      assert(!(await page.isVisible('#sidebar')) && (await page.getAttribute('[data-act=menu]', 'aria-label')) === 'Mostrar menú', 'sidebar hidden');
+      const mainBox = await page.$eval('#main', e => { const r = e.getBoundingClientRect(); return [r.left, r.right]; });
+      assert(Math.abs(mainBox[0] - (1280 - mainBox[1])) < 2, 'content centered when the menu is hidden: ' + mainBox);
+      assert((await page.$eval('.bottombar', e => e.getBoundingClientRect().left)) === 0, 'bottom bar uses the full width');
+      await shot(page, '9-menu-hidden.png');
+      await page.reload(); await page.waitForSelector('body.state-app'); await page.waitForTimeout(300);
+      assert(!(await page.isVisible('#sidebar')), 'hidden menu remembered after reload');
+      await page.click('[data-act=menu]'); await page.waitForTimeout(400);
+      assert(await page.isVisible('#sidebar') && (await page.$eval('#main', e => e.getBoundingClientRect().left)) >= 310, 'sidebar shown again');
+
       // móvil
       const m = await browser.newContext({ ...devices['iPhone SE'] });
       const mp = await m.newPage();
