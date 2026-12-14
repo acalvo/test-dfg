@@ -1181,7 +1181,22 @@
       if (sc && sc.h === location.hash) { y = sc.y || 0; }
       state.routed = true;
     }
+    if (!y) { y = firstPendingY(); }
     window.scrollTo(0, y);
+  }
+
+  // En un test a medias, posición de la primera pregunta sin contestar (0 si no está a medias)
+  function firstPendingY() {
+    var s = state.session;
+    if (!s || s.mode !== 'test') { return 0; }
+    var started = false;
+    var pending = null;
+    each(s.qs, function (q) {
+      if (s.sel[q.id] || s.done[q.id]) { started = true; } else if (!pending) { pending = q; }
+    });
+    var node = started && pending && document.getElementById('q-' + pending.id);
+    if (!node) { return 0; }
+    return Math.max(0, node.getBoundingClientRect().top + (window.pageYOffset || 0) - 70);
   }
 
   // Posición de la página, por pestaña (sessionStorage sobrevive a recargas y redirecciones)

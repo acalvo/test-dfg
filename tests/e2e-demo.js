@@ -243,8 +243,20 @@ const SHOTS = process.env.SHOTS; // carpeta para capturas (opcional)
       await page.reload(); await page.waitForSelector('.q'); await page.waitForTimeout(200);
       const yr = await page.evaluate(() => window.pageYOffset);
       assert(Math.abs(yr - 2500) < 5, 'scroll position restored after reload: ' + yr);
-      await page.goto(BASE + '#/t/' + tid); await page.waitForSelector('.q');
+      await page.goto(BASE + '#/'); await page.waitForSelector('#main .card');
       assert((await page.evaluate(() => window.pageYOffset)) === 0, 'navigating to another page starts at the top');
+
+      // un test a medias se abre en la primera pregunta sin contestar; uno sin empezar, arriba
+      await page.goto(BASE + '#/t/' + fresh); await page.waitForSelector('.q');
+      await page.locator('.q').nth(0).locator('label.opt').nth(0).click();
+      await page.locator('.q').nth(1).locator('label.opt').nth(0).click();
+      await page.goto(BASE + '#/'); await page.waitForSelector('#main .card');
+      await page.goto(BASE + '#/t/' + fresh); await page.waitForSelector('.q');
+      const q3top = await page.locator('.q').nth(2).evaluate(e => e.getBoundingClientRect().top);
+      assert(Math.abs(q3top - 70) < 3 && (await page.evaluate(() => window.pageYOffset)) > 0, 'test in progress opens at the first unanswered question: ' + q3top);
+      const untouched = rowsJson.filter(r => r.type === 'titulo' && r.path === 'DFG/Test/MARIO/LEY 9-2017')[1].id;
+      await page.goto(BASE + '#/t/' + untouched); await page.waitForSelector('.q');
+      assert((await page.evaluate(() => window.pageYOffset)) === 0, 'untouched test opens at the top');
 
       // móvil
       const m = await browser.newContext({ ...devices['iPhone SE'] });
