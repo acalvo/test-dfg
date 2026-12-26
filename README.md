@@ -13,7 +13,8 @@ Web para practicar los tests y supuestos prácticos de las carpetas de PDFs, con
 - En el menú, junto a cada test, un check verde si se han respondido alguna vez todas sus preguntas (en una o varias veces, en cualquier dispositivo) y un reloj naranja si solo algunas, o si hay respuestas en curso sin corregir en este dispositivo.
 - Página **Estadísticas**: preguntas practicadas y dominadas, porcentaje de acierto y gráficos de progresión, por carpeta, tema y test (ver [Estadísticas](#estadísticas)).
 - Al corregir, una explicación breve de por qué la opción elegida es incorrecta y por qué la correcta lo es, basada solo en el temario (ver [Explicaciones por opción](#explicaciones-por-opción)).
-- HTML + JavaScript ES5 sin dependencias, compatible con iOS 9. Se publica en GitHub Pages.
+- Tema claro u oscuro según el del sistema, con un interruptor (sol y luna) en la barra superior para forzar uno u otro (ver [Tema claro y oscuro](#tema-claro-y-oscuro)).
+- HTML + JavaScript ES5 sin dependencias. Se publica en GitHub Pages.
 
 ## Cómo se protegen las preguntas
 
@@ -31,6 +32,7 @@ GitHub Pages es público: cualquier fichero del repositorio se puede descargar. 
 index.html          página única
 css/app.css         estilos
 js/config.js        configuración (ID de cliente de Google, ID de la hoja, hashes de las cuentas permitidas)
+js/theme.js         tema claro u oscuro (se carga antes de pintar la página)
 js/app.js           aplicación
 tools/parse_pdfs.py extrae las preguntas de content/ a build/preguntas.json (y ejecuta add_extras.py)
 tools/add_extras.py añade a build/preguntas.json las explicaciones por opción de extra/
@@ -248,10 +250,16 @@ npm run setup   # descarga WebKit y Chromium para Playwright (una vez)
 npm test
 ```
 
-- `es5-check.js`: el JavaScript es ES5 puro y no usa APIs posteriores (iOS 9).
+- `es5-check.js`: el JavaScript es ES5 puro y no usa APIs posteriores.
 - `e2e-demo.js`: la interfaz en modo demo, con WebKit y Chromium.
 - `e2e-google.js`: el flujo con Google, simulando el OAuth y la API de Sheets.
 
-## Compatibilidad con iOS 9
+## Tema claro y oscuro
 
-El código es ES5 (sin `let`/`const`, funciones flecha, `fetch`, variables CSS ni grid), y el inicio de sesión usa la redirección OAuth estándar en lugar de las librerías de Google, que no funcionan en navegadores antiguos. La página de inicio de sesión la sirve Google, así que si Google deja de aceptar Safari 9 en su pantalla de login no se puede solucionar desde esta web.
+- Mientras no se toque el interruptor, la web sigue el tema del sistema, también si cambia con la página abierta.
+- El interruptor fuerza el otro tema y la elección se recuerda en ese dispositivo (`tdfg:theme` en `localStorage`). Al volver al tema que tiene el sistema en ese momento, la elección se borra y la web sigue otra vez al sistema.
+- Los colores son variables CSS al principio de `css/app.css`: `:root` tiene los del tema claro y `.theme-dark` los del oscuro. Un color nuevo que cambie con el tema va en los dos bloques. Los gráficos usan las clases `s-*` (trazo) y `f-*` (relleno).
+
+## Compatibilidad
+
+Ya no se da soporte a iOS 9: los estilos usan variables CSS. El JavaScript sigue siendo ES5 (sin `let`/`const`, funciones flecha ni `fetch`), y el inicio de sesión usa la redirección OAuth estándar en lugar de las librerías de Google, que no funcionan en navegadores antiguos. La página de inicio de sesión la sirve Google, así que si Google deja de aceptar un navegador antiguo en su pantalla de login no se puede solucionar desde esta web.

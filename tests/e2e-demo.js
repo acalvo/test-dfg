@@ -297,11 +297,35 @@ const SHOTS = process.env.SHOTS; // carpeta para capturas (opcional)
       assert(page.url().endsWith('#/t/' + rev7) && (await page.locator('.q-status:text("Sin contestar")').count()) === 0 &&
         (await page.locator('.summary h2').count()) === 0, 'review opens the test from scratch');
 
+      // tema: sigue al sistema; el interruptor fuerza el otro y al volver sigue de nuevo al sistema
+      const theme = () => page.evaluate(() => [document.documentElement.classList.contains('theme-dark') ? 'dark' : 'light',
+        getComputedStyle(document.body).backgroundColor, document.getElementById('themeSwitch').getAttribute('aria-checked'),
+        localStorage.getItem('tdfg:theme')].join('|'));
+      const LIGHT = 'light|rgb(244, 245, 247)|false|', DARK = 'dark|rgb(18, 22, 29)|true|';
+      await page.emulateMedia({ colorScheme: 'light' });
+      assert((await theme()) === LIGHT, 'light system theme: ' + await theme());
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await page.waitForFunction(() => document.documentElement.classList.contains('theme-dark'));
+      assert((await theme()) === DARK, 'follows the system to dark without reloading: ' + await theme());
+      await page.click('#themeSwitch');
+      assert((await theme()) === LIGHT + '"light"', 'switch forces light: ' + await theme());
+      await page.reload(); await page.waitForSelector('body.state-app');
+      assert((await theme()) === LIGHT + '"light"', 'forced theme remembered after reload');
+      await page.emulateMedia({ colorScheme: 'light' }); await page.waitForTimeout(100);
+      assert((await theme()) === LIGHT + '"light"', 'forced theme kept when the system changes');
+      await page.click('#themeSwitch');
+      assert((await theme()) === DARK + '"dark"', 'switch forces dark: ' + await theme());
+      await shot(page, '11-dark.png');
+      await page.click('#themeSwitch');
+      assert((await theme()) === LIGHT, 'back to the system theme clears the choice: ' + await theme());
+
       // móvil
       const m = await browser.newContext({ ...devices['iPhone SE'] });
       const mp = await m.newPage();
       mp.on('pageerror', e => errors.push(e.message));
       await mp.goto(BASE + '#/t/' + cal); await mp.waitForSelector('.q');
+      assert(await mp.isVisible('#themeSwitch') && await mp.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth &&
+        document.getElementById('userBox').getBoundingClientRect().right <= window.innerWidth), 'theme switch fits in the mobile top bar');
       await mp.click('[data-act=menu]'); await mp.waitForTimeout(400);
       assert(await mp.evaluate(() => document.body.classList.contains('nav-open')), 'mobile menu opens');
       await mp.click('#sidebar a[data-nav="falladas"]'); await mp.waitForTimeout(300);

@@ -1,11 +1,11 @@
-// Comprueba que el JavaScript de la web es ES5 puro (iOS 9) y que el SHA-256 propio es correcto.
+// Comprueba que el JavaScript de la web es ES5 puro y que el SHA-256 propio es correcto.
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const acorn = require('acorn');
 
 const root = path.join(__dirname, '..');
-for (const f of ['js/app.js', 'js/config.js']) {
+for (const f of ['js/app.js', 'js/config.js', 'js/theme.js']) {
   acorn.parse(fs.readFileSync(path.join(root, f), 'utf8'), { ecmaVersion: 5 });
   console.log('  ok - ES5:', f);
 }

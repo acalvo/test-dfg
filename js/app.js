@@ -1,7 +1,7 @@
 /*
  * Test DFG — aplicación de tests.
  *
- * Escrito en ES5 para que funcione en iOS 9 (Safari 9): sin let/const, funciones
+ * Escrito en ES5 para que funcione en navegadores antiguos: sin let/const, funciones
  * flecha, plantillas, clases, fetch ni módulos. Usa XMLHttpRequest y Promise
  * (disponible desde iOS 8).
  *
@@ -311,7 +311,7 @@
     });
   }
 
-  // SHA-256 en ES5 puro (iOS 9 no tiene una implementación utilizable). Devuelve hex.
+  // SHA-256 en ES5 puro (los navegadores antiguos no tienen una implementación utilizable). Devuelve hex.
   function sha256(str) {
     var K = [
       0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
@@ -1120,10 +1120,10 @@
   }
 
   var STATUS_ICONS = {
-    done: { title: 'Hecho entero al menos una vez', svg: [['path', { d: 'M3.5 8.5l3 3 6-7', fill: 'none', stroke: '#1e8e3e', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }]] },
+    done: { title: 'Hecho entero al menos una vez', svg: [['path', { d: 'M3.5 8.5l3 3 6-7', fill: 'none', 'class': 's-mastered', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }]] },
     started: { title: 'Empezado, sin terminar', svg: [
-      ['circle', { cx: '8', cy: '8', r: '6', fill: 'none', stroke: '#b06000', 'stroke-width': '1.6' }],
-      ['path', { d: 'M8 4.8V8l2.2 1.6', fill: 'none', stroke: '#b06000', 'stroke-width': '1.6', 'stroke-linecap': 'round' }]] }
+      ['circle', { cx: '8', cy: '8', r: '6', fill: 'none', 'class': 's-started', 'stroke-width': '1.6' }],
+      ['path', { d: 'M8 4.8V8l2.2 1.6', fill: 'none', 'class': 's-started', 'stroke-width': '1.6', 'stroke-linecap': 'round' }]] }
   };
 
   function refreshTreeStatus() {
@@ -2023,10 +2023,8 @@
    * ===================================================================== */
 
   var SVGNS = 'http://www.w3.org/2000/svg';
-  var COLORS = {
-    practiced: '#1f5fbf', mastered: '#1e8e3e', ok: '#137333', ko: '#f28b82',
-    grid: '#e7e9ee', axis: '#c2c7d0'
-  };
+  // Los colores de los gráficos y de los iconos están en app.css (clases s-* para el
+  // trazo y f-* para el relleno), para que cambien con el tema claro u oscuro.
 
   function svgEl(tag, attrs, text) {
     var n = document.createElementNS(SVGNS, tag);
@@ -2187,33 +2185,33 @@
     var svg = svgEl('svg', { width: W, height: H, viewBox: '0 0 ' + W + ' ' + H, 'class': 'chart-svg',
       role: 'img', 'aria-label': 'Progresión de las preguntas practicadas y dominadas' });
     for (var v = 0; v <= top + 1e-9; v += axis[1]) {
-      svg.appendChild(svgEl('line', { x1: L, x2: W - R, y1: yOf(v), y2: yOf(v), stroke: v ? COLORS.grid : COLORS.axis, 'stroke-width': 1, 'shape-rendering': 'crispEdges' }));
+      svg.appendChild(svgEl('line', { x1: L, x2: W - R, y1: yOf(v), y2: yOf(v), 'class': v ? 's-grid' : 's-axis', 'stroke-width': 1, 'shape-rendering': 'crispEdges' }));
       svg.appendChild(svgEl('text', { x: L - 6, y: yOf(v) + 4, 'text-anchor': 'end', 'class': 'tick' }, String(Math.round(v * 100) / 100).replace('.', ',') + ' %'));
     }
     xTicks(svg, buckets, xOf, H - 8, pw);
     var defs = [
-      { key: 'practiced', name: 'Practicadas', color: COLORS.practiced },
-      { key: 'mastered', name: 'Dominadas', color: COLORS.mastered }
+      { key: 'practiced', name: 'Practicadas' },
+      { key: 'mastered', name: 'Dominadas' }
     ];
     var ends = [];
     each(defs, function (d) {
       var pts = rows.map(function (r, i) { return xOf(i).toFixed(1) + ',' + yOf(pct(r[d.key], total)).toFixed(1); });
-      svg.appendChild(svgEl('polyline', { points: pts.join(' '), fill: 'none', stroke: d.color, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
+      svg.appendChild(svgEl('polyline', { points: pts.join(' '), fill: 'none', 'class': 's-' + d.key, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
       ends.push(pct(rows[n - 1][d.key], total));
     });
     // valor final de cada línea, solo si no se pisan
     var far = Math.abs(yOf(ends[0]) - yOf(ends[1])) >= 14;
     each(defs, function (d, i) {
-      svg.appendChild(svgEl('circle', { cx: xOf(n - 1), cy: yOf(ends[i]), r: 4, fill: d.color, stroke: '#fff', 'stroke-width': 2 }));
+      svg.appendChild(svgEl('circle', { cx: xOf(n - 1), cy: yOf(ends[i]), r: 4, 'class': 'dot f-' + d.key, 'stroke-width': 2 }));
       if (far || i === 0) {
         var ly = yOf(ends[i]) + 4 + (!far ? -10 : 0);
         svg.appendChild(svgEl('text', { x: xOf(n - 1) + 9, y: ly, 'class': 'end-label' }, fmtPct(ends[i])));
       }
     });
-    var cross = svgEl('line', { y1: T, y2: T + ph, stroke: COLORS.axis, 'stroke-width': 1, visibility: 'hidden' });
+    var cross = svgEl('line', { y1: T, y2: T + ph, 'class': 's-axis', 'stroke-width': 1, visibility: 'hidden' });
     svg.appendChild(cross);
     var dots = defs.map(function (d) {
-      var c = svgEl('circle', { r: 4, fill: d.color, stroke: '#fff', 'stroke-width': 2, visibility: 'hidden' });
+      var c = svgEl('circle', { r: 4, 'class': 'dot f-' + d.key, 'stroke-width': 2, visibility: 'hidden' });
       svg.appendChild(c);
       return c;
     });
@@ -2272,7 +2270,7 @@
       role: 'img', 'aria-label': 'Aciertos y fallos por periodo' });
     for (var k = 0; k <= 4; k++) {
       var v = max * k / 4;
-      svg.appendChild(svgEl('line', { x1: L, x2: W - R, y1: yOf(v), y2: yOf(v), stroke: k ? COLORS.grid : COLORS.axis, 'stroke-width': 1, 'shape-rendering': 'crispEdges' }));
+      svg.appendChild(svgEl('line', { x1: L, x2: W - R, y1: yOf(v), y2: yOf(v), 'class': k ? 's-grid' : 's-axis', 'stroke-width': 1, 'shape-rendering': 'crispEdges' }));
       svg.appendChild(svgEl('text', { x: L - 6, y: yOf(v) + 4, 'text-anchor': 'end', 'class': 'tick' }, String(v)));
     }
     xTicks(svg, buckets, xOf, H - 8, pw);
@@ -2282,13 +2280,13 @@
       var okH = r.ok / max * ph;
       var koH = r.ko / max * ph;
       if (r.ok) {
-        svg.appendChild(r.ko ? svgEl('rect', { x: x, y: base - okH, width: bw, height: okH, fill: COLORS.ok })
-          : svgEl('path', { d: roundTopPath(x, base - okH, bw, okH, 4), fill: COLORS.ok }));
+        svg.appendChild(r.ko ? svgEl('rect', { x: x, y: base - okH, width: bw, height: okH, 'class': 'f-ok' })
+          : svgEl('path', { d: roundTopPath(x, base - okH, bw, okH, 4), 'class': 'f-ok' }));
       }
       if (r.ko) {
         var gap = r.ok ? 2 : 0;
         var h = Math.max(1, koH - gap);
-        svg.appendChild(svgEl('path', { d: roundTopPath(x, base - okH - gap - h, bw, h, 4), fill: COLORS.ko }));
+        svg.appendChild(svgEl('path', { d: roundTopPath(x, base - okH - gap - h, bw, h, 4), 'class': 'f-ko' }));
       }
     });
     var hit = svgEl('rect', { x: L, y: 0, width: pw, height: H, fill: '#fff', 'fill-opacity': 0 });
@@ -2318,12 +2316,12 @@
     var xOf = function (i) { return P + (n === 1 ? (W - 2 * P) / 2 : i * (W - 2 * P) / (n - 1)); };
     var yOf = function (r) { return H - P - pct(r.mastered, total) / top * (H - 2 * P); };
     var svg = svgEl('svg', { width: W, height: H, viewBox: '0 0 ' + W + ' ' + H, 'class': 'spark', 'aria-hidden': 'true' });
-    svg.appendChild(svgEl('line', { x1: P, x2: W - P, y1: H - P, y2: H - P, stroke: COLORS.grid, 'stroke-width': 1 }));
+    svg.appendChild(svgEl('line', { x1: P, x2: W - P, y1: H - P, y2: H - P, 'class': 's-grid', 'stroke-width': 1 }));
     svg.appendChild(svgEl('polyline', {
       points: rows.map(function (r, i) { return xOf(i).toFixed(1) + ',' + yOf(r).toFixed(1); }).join(' '),
-      fill: 'none', stroke: COLORS.mastered, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round'
+      fill: 'none', 'class': 's-mastered', 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round'
     }));
-    svg.appendChild(svgEl('circle', { cx: xOf(n - 1), cy: yOf(rows[n - 1]), r: 3, fill: COLORS.mastered, stroke: '#fff', 'stroke-width': 1.5 }));
+    svg.appendChild(svgEl('circle', { cx: xOf(n - 1), cy: yOf(rows[n - 1]), r: 3, 'class': 'dot f-mastered', 'stroke-width': 1.5 }));
     return svg;
   }
 
