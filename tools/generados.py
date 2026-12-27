@@ -16,6 +16,7 @@ y este script lo separa en los dos formatos que ya usa el resto de la web:
 
 Uso:
     .venv/bin/python tools/generados.py     # todos los ficheros de extra/generados
+    .venv/bin/python tools/generados.py extra/generados/GV/<Tema>/<Test>.txt    # solo esos
     .venv/bin/python tools/parse_pdfs.py    # después, como siempre
 
 Formato del fichero fuente (UTF-8):
@@ -23,6 +24,7 @@ Formato del fichero fuente (UTF-8):
     # comentario (se ignora)
     TÍTULO: TEMA 9 - NORMA FORAL 6/2005 - TEST 1
     SUBTÍTULO: Juntas Generales (arts. 1-14)
+    > Párrafo del enunciado de un supuesto práctico (opcional; cada línea «>» es un párrafo).
     1.- Enunciado de la pregunta
     a) Opción a || Por qué es correcta o incorrecta.
     *b) Opción b || La correcta va marcada con un asterisco.
@@ -30,6 +32,7 @@ Formato del fichero fuente (UTF-8):
 
   - Las preguntas van numeradas desde 1, sin saltos, y cada una tiene exactamente una
     opción marcada con «*».
+  - El enunciado de un supuesto vale para las preguntas que lo siguen, hasta el próximo.
   - Las explicaciones se basan solo en el resumen; el fichero de explicaciones generado
     se sobrescribe cada vez, así que se corrigen en el fichero fuente.
 """
@@ -56,7 +59,7 @@ def nfc(s):
 
 def read_source(path):
     """Devuelve (cabecera, preguntas) o lanza ValueError."""
-    head, qs, q = [], [], None
+    head, qs, q, ctx = [], [], None, []
     with open(path, encoding='utf-8') as fh:
         for ln, raw in enumerate(fh, 1):
             line = nfc(raw.strip())
@@ -66,9 +69,15 @@ def read_source(path):
             if line.startswith(('TÍTULO:', 'SUBTÍTULO:')):
                 head.append(line)
                 continue
+            if line.startswith('>'):
+                ctx.append(line[1:].strip())
+                q = None
+                continue
             m = RE_Q.match(line)
             if m:
-                q = {'n': int(m.group(1)), 'text': m.group(2), 'options': [], 'answer': None}
+                q = {'n': int(m.group(1)), 'text': m.group(2), 'options': [], 'answer': None,
+                     'context': ctx}
+                ctx = []
                 qs.append(q)
                 if q['n'] != len(qs):
                     raise ValueError('%s: pregunta %d donde se esperaba la %d' % (where, q['n'], len(qs)))
@@ -93,12 +102,15 @@ def read_source(path):
             raise ValueError('%s: la pregunta %d tiene menos de dos opciones' % (path, q['n']))
     if not qs:
         raise ValueError('%s: no tiene preguntas' % path)
+    if ctx:
+        raise ValueError('%s: hay un enunciado sin preguntas al final' % path)
     return head, qs
 
 
-def main():
+def main(paths):
     import txt_a_pdf
-    sources = sorted(glob.glob(os.path.join(SRC, '**', '*.txt'), recursive=True))
+    sources = [os.path.abspath(p) for p in paths] or \
+        sorted(glob.glob(os.path.join(SRC, '**', '*.txt'), recursive=True))
     if not sources:
         print('No hay ficheros en %s' % os.path.relpath(SRC, ROOT))
         return
@@ -122,6 +134,7 @@ def main():
         lines = ['# Generado por tools/generados.py desde extra/generados/%s: no editar aquí.' % rel]
         lines += head + ['']
         for q in qs:
+            lines += ['> ' + p for p in q['context']]
             lines.append('%d.- %s' % (q['n'], q['text']))
             lines += ['%s) %s' % (l, t) for l, t, _ in q['options']]
             lines.append('')
@@ -139,10 +152,10 @@ def main():
         with open(os.path.join(ROOT, 'extra', 'explicaciones', tid + '.txt'), 'w', encoding='utf-8') as fh:
             fh.write('\n'.join(ex) + '\n')
         written.append(txt)
-    # Quita los generados cuyo fichero fuente ya no existe
+    # Quita los generados cuyo fichero fuente ya no existe (solo si se han procesado todos)
     keep = set(os.path.normcase(p) for p in written)
     olds = []
-    for org in ORGS:
+    for org in ORGS if not paths else ():
         olds += glob.glob(os.path.join(ROOT, 'content', org, CATEGORY, '**', '*.txt'), recursive=True)
     for old in olds:
         if os.path.normcase(old) not in keep and not failed:
@@ -165,4 +178,4 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    main(sys.argv[1:])
