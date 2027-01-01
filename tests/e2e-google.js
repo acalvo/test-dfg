@@ -175,10 +175,30 @@ const synced = () => document.body && document.body.classList.contains('state-ap
       await page.waitForFunction(synced);
       assert(g.sheets.SHEET1.falladas[3][5] === 'dominada', 'master writes estado=dominada');
 
+      // 3b) anotaciones: la pestaña se crea al guardar la primera; cada cambio añade una fila
+      await page.goto(BASE + '#/t/' + tid); await page.waitForSelector('.q');
+      assert(!g.sheets.SHEET1.anotaciones, 'no anotaciones tab until the first note');
+      await q(4).locator('.note-btn').click(); await page.fill('#noteText', 'Primera'); await page.click('[data-act=note-save]');
+      await page.waitForFunction(synced);
+      let ns1 = g.sheets.SHEET1.anotaciones;
+      assert(ns1 && ns1[0].join() === 'email,id,fecha,texto' && ns1.length === 2 && ns1[1][0] === 'usuario1@example.com' && ns1[1][1] === tid + '-5' && ns1[1][3] === 'Primera', 'tab created and note appended: ' + JSON.stringify(ns1));
+      // sesión caducada al guardar: se renueva y la anotación no se pierde
+      g.fail401Once = true;
+      await q(4).locator('.note-btn').click(); await page.click('[data-act=note-edit]'); await page.fill('#noteText', 'Segunda');
+      await Promise.all([page.waitForEvent('load'), page.click('[data-act=note-save]')]);
+      await page.waitForFunction(synced, null, { timeout: 10000 });
+      assert(ns1.length === 3 && ns1[2][3] === 'Segunda', 'edited note sent after re-auth: ' + JSON.stringify(ns1));
+      ns1.push(['otra@x.com', tid + '-6', '2026-01-01 10:00', 'De la otra persona']);
+
       // 4) recarga: banco desde la caché de sesión
       g.log.length = 0;
       await page.reload(); await page.waitForSelector('body.state-app');
       assert(g.log.length === 1 && !g.log[0].includes('preguntas') && g.log[0].includes('respuestas'), 'bank cached in session, answers read');
+      await page.waitForSelector('.q');
+      assert((await page.locator('.note-btn.has-note').count()) === 1, 'own note loaded from the sheet, other user\'s ignored');
+      await q(4).locator('.note-btn').click();
+      assert((await page.textContent('.note-text')) === 'Segunda', 'latest version shown');
+      await page.click('[data-act=note-close]');
       assert((await page.textContent('#failBadge')) === '1', 'badge after reload = 1');
 
       // 4b) acertada añadida a falladas -> fila con veces=0
@@ -219,7 +239,7 @@ const synced = () => document.body && document.body.classList.contains('state-ap
       await Promise.all([p3.waitForEvent('load', { timeout: 20000 }), p3.click('#btnCreate')]); // la app recarga tras crear la hoja
       await p3.waitForFunction(() => location.hash === '#/' && document.body && document.body.classList.contains('state-app'), null, { timeout: 15000 });
       const ns = g3.sheets.NEWSHEET;
-      assert(ns && ns.preguntas.length === bankRows.length + 1 && ns.falladas[0][0] === 'email' && ns.respuestas[0][2] === 'fecha', 'new sheet written');
+      assert(ns && ns.preguntas.length === bankRows.length + 1 && ns.falladas[0][0] === 'email' && ns.respuestas[0][2] === 'fecha' && ns.anotaciones[0][3] === 'texto', 'new sheet written');
       assert((await p3.evaluate(() => JSON.parse(localStorage.getItem('tdfg:sheetIdLocal')))) === 'NEWSHEET', 'device uses new sheet');
 
       // 7) reemplazar preguntas conserva falladas

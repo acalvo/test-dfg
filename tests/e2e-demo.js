@@ -297,6 +297,52 @@ const SHOTS = process.env.SHOTS; // carpeta para capturas (opcional)
       assert(page.url().endsWith('#/t/' + rev7) && (await page.locator('.q-status:text("Sin contestar")').count()) === 0 &&
         (await page.locator('.summary h2').count()) === 0, 'review opens the test from scratch');
 
+      // anotaciones
+      await page.goto(BASE + '#/t/' + tid); await page.waitForSelector('.q');
+      const nb = i => page.locator('.q').nth(i).locator('.note-btn');
+      const noteRows = () => page.evaluate(() => JSON.parse(localStorage.getItem('tdfg:demoNotes') || '[]'));
+      assert((await nb(0).textContent()) === 'Añadir anotación' && (await page.locator('.note-btn.has-note').count()) === 0, 'no notes at first');
+      const corner = await page.locator('.q').nth(0).evaluate(e => { const c = e.getBoundingClientRect(), b = e.querySelector('.note-btn').getBoundingClientRect(); return [c.right - b.right, b.top - c.top]; });
+      assert(corner[0] < 20 && corner[1] < 20, 'note button in the top right corner: ' + corner);
+      await nb(0).click();
+      assert(await page.evaluate(() => document.activeElement.id === 'noteText'), 'modal opens ready to type');
+      await shot(page, '11-note-new.png');
+      await page.click('[data-act=note-save]');
+      assert(await page.isVisible('#noteText') && (await noteRows()).length === 0, 'an empty note is not saved');
+      await page.fill('#noteText', '=Ojo: art. 5\n<b>plazo</b> de 10 días');
+      await page.mouse.click(5, 5);
+      assert(await page.isVisible('#noteText'), 'clicking outside does not close while editing');
+      await page.reload(); await page.waitForSelector('#noteText');
+      assert((await page.inputValue('#noteText')).startsWith('=Ojo'), 'unsaved text recovered after a reload');
+      await page.click('[data-act=note-save]');
+      assert(!(await page.locator('.modal').count()) && (await nb(0).textContent()) === 'Ver anotación' && await nb(0).evaluate(e => e.classList.contains('has-note')), 'saved: button changes');
+      assert((await page.locator('.note-btn.has-note').count()) === 1, 'only that question is marked');
+      await page.reload(); await page.waitForSelector('.q');
+      assert(!(await page.locator('.modal').count()), 'modal does not reopen once saved');
+      await nb(0).click();
+      assert((await page.textContent('.note-text')) === '=Ojo: art. 5\n<b>plazo</b> de 10 días' && !(await page.locator('#noteText').count()), 'saved note shown as plain text');
+      await shot(page, '12-note-view.png');
+      await page.click('[data-act=note-edit]');
+      await page.fill('#noteText', 'Otra');
+      page.once('dialog', d => d.dismiss());
+      await page.keyboard.press('Escape');
+      assert((await page.inputValue('#noteText')) === 'Otra', 'discarding asks first');
+      page.once('dialog', d => d.accept());
+      await page.keyboard.press('Escape');
+      assert(!(await page.locator('.modal').count()) && (await noteRows()).length === 1, 'discarded');
+      await nb(0).click(); await page.click('[data-act=note-edit]');
+      await page.fill('#noteText', 'Editada'); await page.click('[data-act=note-save]');
+      await nb(0).click();
+      assert((await page.textContent('.note-text')) === 'Editada', 'edited note shown');
+      await page.mouse.click(5, 5);
+      assert(!(await page.locator('.modal').count()), 'clicking outside closes while viewing');
+      await nb(0).click(); await page.click('[data-act=note-edit]');
+      await page.fill('#noteText', ''); page.once('dialog', d => d.accept());
+      await page.click('[data-act=note-save]');
+      assert((await nb(0).textContent()) === 'Añadir anotación', 'saving it empty deletes the note');
+      await page.reload(); await page.waitForSelector('.q');
+      assert((await page.locator('.note-btn.has-note').count()) === 0, 'deletion persists');
+
       // tema: sigue al sistema; el interruptor fuerza el otro y al volver sigue de nuevo al sistema
       const theme = () => page.evaluate(() => [document.documentElement.classList.contains('theme-dark') ? 'dark' : 'light',
         getComputedStyle(document.body).backgroundColor, document.getElementById('themeSwitch').getAttribute('aria-checked'),
@@ -330,6 +376,17 @@ const SHOTS = process.env.SHOTS; // carpeta para capturas (opcional)
       assert(await mp.evaluate(() => document.body.classList.contains('nav-open')), 'mobile menu opens');
       await mp.click('#sidebar a[data-nav="falladas"]'); await mp.waitForTimeout(300);
       assert(!(await mp.evaluate(() => document.body.classList.contains('nav-open'))), 'menu closes on navigation');
+
+      // anotación en el móvil: cabe, también con la pregunta corregida y en falladas
+      await mp.goto(BASE + '#/t/' + tid); await mp.waitForSelector('.q');
+      const mq = mp.locator('.q').nth(0);
+      await mq.locator('label.opt').nth(1).click(); await mq.locator('[data-act=check]').click();
+      await mq.locator('.note-btn').click(); await mp.fill('#noteText', 'Nota del móvil'); await mp.click('[data-act=note-save]');
+      const mb = await mq.evaluate(e => { const c = e.getBoundingClientRect(), b = e.querySelector('.note-btn').getBoundingClientRect(); return [c.right - b.right, b.top - c.top]; });
+      assert(mb[0] >= 0 && mb[0] < 20 && mb[1] < 20 && await mp.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'note button in the corner on mobile: ' + mb);
+      if (SHOTS && name === 'webkit') await mp.screenshot({ path: SHOTS + '/13-note-mobile.png' });
+      await mp.goto(BASE + '#/falladas'); await mp.waitForSelector('.q');
+      assert((await mp.textContent('.note-btn')) === 'Ver anotación', 'note also available in failed questions');
 
       // Playwright inyecta un estilo al hacer capturas, que la CSP bloquea: no es de la app
       const real = errors.filter(e => !e.includes('Refused to apply a stylesheet'));

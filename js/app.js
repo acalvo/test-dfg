@@ -24,6 +24,9 @@
   var FAIL_HEADER = ['email', 'id', 'carpeta', 'test', 'num', 'estado', 'veces', 'primera', 'ultima', 'pregunta'];
   var ANS_SHEET = 'respuestas';
   var ANS_HEADER = ['email', 'id', 'fecha', 'resultado'];
+  var NOTE_SHEET = 'anotaciones';
+  var NOTE_HEADER = ['email', 'id', 'fecha', 'texto'];
+  var NOTE_MAX = 20000; // una celda de Google Sheets admite 50 000 caracteres
   var MONTHS_SHORT = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
   var MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto',
     'septiembre', 'octubre', 'noviembre', 'diciembre'];
@@ -720,27 +723,92 @@
         finish();
         return Promise.resolve();
       }
-      var id = sheetId();
-      var append = function () {
-        return api('POST', valuesUrl(id, ANS_SHEET + '!A:D') +
-          ':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS', { values: rows });
-      };
-      var p = Answers.missingSheet ? addAnswersSheet(id).then(append) : append().then(null, function (err) {
-        // la pestaña no existe (hoja creada antes de que hubiera estadísticas): se crea
-        if (err && err.status === 400 && /Unable to parse range/i.test(err.message)) {
-          return addAnswersSheet(id).then(append);
-        }
-        throw err;
-      });
-      return p.then(function () { Answers.missingSheet = false; finish(); });
+      return appendRows(Answers, ANS_SHEET, ANS_HEADER, rows).then(finish);
     }
   };
 
-  function addAnswersSheet(id) {
+  /* =====================================================================
+   * Anotaciones (hoja "anotaciones")
+   *
+   * Columnas: email | id | fecha | texto
+   * Cada vez que se guarda una anotación se añade una fila (nunca se modifican): vale la
+   * más reciente de cada pregunta. Una fila con el texto vacío la borra.
+   * ===================================================================== */
+
+  var Notes = {
+    map: {},          // id -> {text, at}
+    missingSheet: false,
+
+    pendingKey: function () { return 'pendingNotes:' + (state.user ? state.user.email : ''); },
+
+    load: function (rows, email) {
+      Notes.map = {};
+      each(rows || [], function (r) {
+        if (String(r[0] || '').toLowerCase() !== email || !r[1]) { return; }
+        Notes.apply({ id: String(r[1]), at: String(r[2] || ''), text: String(r[3] || '') });
+      });
+      each(lsGet(Notes.pendingKey(), []), function (op) { Notes.apply(op); });
+    },
+
+    apply: function (op) {
+      var e = Notes.map[op.id];
+      if (!e || op.at >= e.at) { Notes.map[op.id] = { text: op.text, at: op.at }; }
+    },
+
+    text: function (id) { return Notes.map[id] ? Notes.map[id].text : ''; },
+
+    record: function (id, text) {
+      var e = Notes.map[id];
+      var at = nowStr();
+      if (e && e.at > at) { at = e.at; } // guardada en otro dispositivo con el reloj adelantado
+      var op = { id: id, at: at, text: text };
+      Notes.apply(op);
+      var key = Notes.pendingKey();
+      var list = lsGet(key, []);
+      list.push(op);
+      lsSet(key, list);
+    },
+
+    send: function () {
+      var key = Notes.pendingKey();
+      var ops = lsGet(key, []);
+      if (!ops.length) { return Promise.resolve(); }
+      var rows = ops.map(function (op) { return [state.user.email, op.id, op.at, op.text]; });
+      var finish = function () { lsSet(key, lsGet(key, []).slice(ops.length)); };
+      if (DEMO) {
+        lsSet('demoNotes', lsGet('demoNotes', []).concat(rows));
+        finish();
+        return Promise.resolve();
+      }
+      return appendRows(Notes, NOTE_SHEET, NOTE_HEADER, rows).then(finish);
+    }
+  };
+
+  /* ---------- pestañas en las que solo se añaden filas (respuestas y anotaciones) ---------- */
+
+  function headerRange(sheet, header) { return sheet + '!A1:' + String.fromCharCode(64 + header.length) + '1'; }
+
+  // Añade filas a una pestaña y, si no existe (hoja creada antes de que existiera), la crea
+  function appendRows(store, sheet, header, rows) {
+    var id = sheetId();
+    var append = function () {
+      return api('POST', valuesUrl(id, sheet + '!A:' + String.fromCharCode(64 + header.length)) +
+        ':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS', { values: rows });
+    };
+    var p = store.missingSheet ? addTab(id, sheet, header).then(append) : append().then(null, function (err) {
+      if (err && err.status === 400 && /Unable to parse range/i.test(err.message)) {
+        return addTab(id, sheet, header).then(append);
+      }
+      throw err;
+    });
+    return p.then(function () { store.missingSheet = false; });
+  }
+
+  function addTab(id, sheet, header) {
     return api('POST', SHEETS_API + '/' + enc(id) + ':batchUpdate', {
-      requests: [{ addSheet: sheetProps(ANS_SHEET, 1000, ANS_HEADER.length) }]
+      requests: [{ addSheet: sheetProps(sheet, 1000, header.length) }]
     }).then(function () {
-      return api('PUT', valuesUrl(id, ANS_SHEET + '!A1:D1') + '?valueInputOption=RAW', { values: [ANS_HEADER] });
+      return api('PUT', valuesUrl(id, headerRange(sheet, header)) + '?valueInputOption=RAW', { values: [header] });
     }, function (err) {
       // la ha creado la otra persona entre tanto
       if (err && err.status === 400 && /already exists|ya existe/i.test(err.message)) { return; }
@@ -819,12 +887,13 @@
     return plan;
   }
 
-  /* ---------- envío de las dos colas (falladas y respuestas) ---------- */
+  /* ---------- envío de las colas (falladas, respuestas y anotaciones) ---------- */
 
   var Sync = { busy: false, again: false, timer: null };
 
   function hasPending() {
-    return lsGet(Failed.pendingKey(), []).length > 0 || lsGet(Answers.pendingKey(), []).length > 0;
+    return lsGet(Failed.pendingKey(), []).length > 0 || lsGet(Answers.pendingKey(), []).length > 0 ||
+      lsGet(Notes.pendingKey(), []).length > 0;
   }
 
   function syncAll() {
@@ -834,7 +903,7 @@
     Sync.busy = true;
     Sync.again = false;
     setSync('saving');
-    Failed.send().then(function () { return Answers.send(); }).then(function () {
+    Failed.send().then(function () { return Answers.send(); }).then(function () { return Notes.send(); }).then(function () {
       Sync.busy = false;
       setSync('ok');
       if (Sync.again || hasPending()) { syncAll(); }
@@ -853,30 +922,42 @@
   function loadRemote() {
     var id = sheetId();
     var cached = ssGet('bank:' + id, null);
-    function get(withAnswers) {
+    function get() {
       var ranges = [FAIL_SHEET + '!A2:J'];
-      if (withAnswers) { ranges.push(ANS_SHEET + '!A2:D'); }
+      if (!Answers.missingSheet) { ranges.push(ANS_SHEET + '!A2:D'); }
+      if (!Notes.missingSheet) { ranges.push(NOTE_SHEET + '!A2:D'); }
       if (!cached) { ranges.unshift(BANK_SHEET + '!A2:K'); }
       var url = SHEETS_API + '/' + enc(id) + '/values:batchGet?' +
         ranges.map(function (r) { return 'ranges=' + enc(r); }).join('&');
       return api('GET', url).then(function (res) {
         var vr = (res && res.valueRanges) || [];
-        var off = cached ? 0 : 1;
-        var bankRows = cached || (vr[0] && vr[0].values) || [];
+        // los resultados llegan en el orden en que se han pedido
+        function next() { return (vr.shift() || {}).values || []; }
+        var bankRows = cached || next();
         if (!cached && bankRows.length) { ssSet('bank:' + id, bankRows); }
-        var failRows = (vr[off] || {}).values || [];
-        var ansRows = withAnswers ? ((vr[off + 1] || {}).values || []) : [];
-        return { bankRows: bankRows, failRows: failRows, ansRows: ansRows };
+        return {
+          bankRows: bankRows,
+          failRows: next(),
+          ansRows: Answers.missingSheet ? [] : next(),
+          noteRows: Notes.missingSheet ? [] : next()
+        };
       });
     }
-    return get(true).then(null, function (err) {
-      // hoja creada antes de que existiera la pestaña "respuestas": se creará al guardar
-      if (err && err.status === 400 && /Unable to parse range/i.test(err.message) && err.message.indexOf(ANS_SHEET) >= 0) {
-        Answers.missingSheet = true;
-        return get(false);
+    // Hoja creada antes de que existieran las pestañas "respuestas" o "anotaciones": se pide
+    // sin la que falta, que se creará al guardar
+    function retry(err) {
+      if (err && err.status === 400 && /Unable to parse range/i.test(err.message)) {
+        var store = null;
+        if (err.message.indexOf(ANS_SHEET) >= 0) { store = Answers; }
+        else if (err.message.indexOf(NOTE_SHEET) >= 0) { store = Notes; }
+        if (store && !store.missingSheet) {
+          store.missingSheet = true;
+          return get().then(null, retry);
+        }
       }
       throw err;
-    });
+    }
+    return get().then(null, retry);
   }
 
   function loadData() {
@@ -886,6 +967,7 @@
       state.loadError = d.bankRows.length ? '' : 'La hoja no contiene preguntas todavía. Impórtalas desde Administración.';
       Failed.load(d.failRows, state.user.email);
       Answers.load(d.ansRows, state.user.email);
+      Notes.load(d.noteRows, state.user.email);
       enterApp();
       syncAll();
     }, function (err) {
@@ -902,6 +984,7 @@
       }
       Failed.map = {};
       Answers.load([], state.user.email);
+      Notes.load([], state.user.email);
       enterApp();
     });
   }
@@ -913,6 +996,7 @@
       state.bank = buildBank(jsonToRows(json));
       Failed.load(lsGet('demoFailed', []), state.user.email);
       Answers.load(lsGet('demoAnswers', []), state.user.email);
+      Notes.load(lsGet('demoNotes', []), state.user.email);
       enterApp();
       syncAll();
     }, function (err) {
@@ -1230,6 +1314,7 @@
     state.charts = [];
     if (head !== 'falladas') { state.failedKeep = []; }
     var main = $('main');
+    removeNoteModal();
     clearNode(main);
     closeMenu();
     refreshTreeStatus();  // p. ej. tras «Volver a empezar» o borrar las respuestas en curso
@@ -1244,13 +1329,17 @@
     // Al cargar la página (p. ej. al volver de renovar la sesión con Google, que obliga a
     // recargar) se vuelve a la posición en la que se estaba; al navegar, arriba del todo.
     var y = 0;
-    if (!state.routed) {
+    var firstLoad = !state.routed;
+    if (firstLoad) {
       var sc = ssGet('scroll', null);
       if (sc && sc.h === location.hash) { y = sc.y || 0; }
       state.routed = true;
     }
     if (!y) { y = firstPendingY(); }
     window.scrollTo(0, y);
+    // si la página se ha recargado mientras se escribía una anotación, se sigue donde estaba
+    var draft = firstLoad && ssGet('noteDraft', null);
+    if (draft && state.session && state.session.cards[draft.id]) { openNote(draft.id); }
   }
 
   // En un test a medias, posición de la primera pregunta sin contestar (0 si no está a medias)
@@ -1454,11 +1543,12 @@
   function questionCard(q, s) {
     var root = el('div', { 'class': 'q', id: 'q-' + q.id });
     var status = el('span', { 'class': 'q-status' });
-    var head = el('div', { 'class': 'q-head' }, [el('span', { 'class': 'q-num', text: q.label })]);
     var tag = el('span', { 'class': 'q-tag hidden' });
-    head.appendChild(tag);
-    head.appendChild(status);
-    root.appendChild(head);
+    var noteBtn = el('button', { type: 'button', 'class': 'note-btn', 'data-act': 'note', 'data-arg': q.id });
+    root.appendChild(el('div', { 'class': 'q-head' }, [
+      el('div', { 'class': 'q-info' }, [el('span', { 'class': 'q-num', text: q.label }), tag, status]),
+      noteBtn
+    ]));
     var hist = el('div', { 'class': 'q-hist' });
     root.appendChild(hist);
 
@@ -1510,7 +1600,7 @@
 
     s.cards[q.id] = {
       root: root, labels: labels, status: status, checkBtn: checkBtn, hint: hint,
-      feedback: feedback, tag: tag, masterBtn: masterBtn, reviewBtn: reviewBtn, hist: hist
+      feedback: feedback, tag: tag, masterBtn: masterBtn, reviewBtn: reviewBtn, hist: hist, noteBtn: noteBtn
     };
     return root;
   }
@@ -1651,6 +1741,110 @@
     syncAll();
   }
 
+  /* ---------- Anotaciones de las preguntas ---------- */
+
+  var noteModal = null; // {id, root, box, input}; input solo existe mientras se edita
+
+  function refreshNote(qid) {
+    var c = state.session && state.session.cards[qid];
+    if (!c) { return; }
+    var has = !!Notes.text(qid);
+    setClass(c.noteBtn, 'has-note', has);
+    c.noteBtn.textContent = has ? 'Ver anotación' : 'Añadir anotación';
+  }
+
+  function openNote(qid) {
+    if (!state.bank.questions[qid]) { return; }
+    removeNoteModal();
+    var box = el('div', { 'class': 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'noteTitle', tabindex: '-1' });
+    var root = el('div', { 'class': 'modal-back', 'data-act': 'note-back' }, box);
+    noteModal = { id: qid, root: root, box: box, input: null };
+    $('layout').appendChild(root);
+    document.body.classList.add('modal-open');
+    var draft = ssGet('noteDraft', null); // texto sin guardar de una recarga
+    if (draft && draft.id === qid) { renderNote(true, draft.text); }
+    else { renderNote(!Notes.text(qid), Notes.text(qid)); }
+  }
+
+  function renderNote(editing, text) {
+    var m = noteModal;
+    var q = state.bank.questions[m.id];
+    var saved = Notes.text(m.id);
+    clearNode(m.box);
+    m.input = null;
+    m.box.appendChild(el('h2', { id: 'noteTitle', text: !editing ? 'Anotación' : (saved ? 'Editar anotación' : 'Añadir anotación') }));
+    m.box.appendChild(el('p', { 'class': 'meta', text: q.label + ' · ' + q.test.name }));
+    if (editing) {
+      m.input = el('textarea', { id: 'noteText', rows: '8', maxlength: String(NOTE_MAX), 'aria-labelledby': 'noteTitle', placeholder: 'Escribe aquí tu anotación…' });
+      m.input.value = text;
+      m.box.appendChild(m.input);
+      if (saved) { m.box.appendChild(el('p', { 'class': 'meta', text: 'Para borrarla, deja el texto vacío y guarda.' })); }
+    } else {
+      m.box.appendChild(el('div', { 'class': 'note-text', text: text }));
+      m.box.appendChild(el('p', { 'class': 'meta', text: 'Guardada el ' + fmtDate(Notes.map[m.id].at) }));
+    }
+    m.box.appendChild(el('div', { 'class': 'btn-row' }, [
+      el('button', { type: 'button', 'class': 'btn', 'data-act': editing ? 'note-save' : 'note-edit' }, editing ? 'Guardar' : 'Editar'),
+      el('button', { type: 'button', 'class': 'btn secondary', 'data-act': 'note-close' }, editing ? 'Cancelar' : 'Cerrar')
+    ]));
+    if (m.input) {
+      m.input.focus();
+      m.input.setSelectionRange(text.length, text.length);
+    } else {
+      m.box.focus();
+    }
+  }
+
+  // Quita la ventana. El borrador, si lo hay, se conserva (p. ej. al ir atrás en el navegador)
+  function removeNoteModal() {
+    if (!noteModal) { return; }
+    noteModal.root.parentNode.removeChild(noteModal.root);
+    noteModal = null;
+    document.body.classList.remove('modal-open');
+  }
+
+  function closeNote() {
+    var m = noteModal;
+    if (!m) { return; }
+    if (m.input) {
+      if (m.input.value !== Notes.text(m.id) && !window.confirm('¿Descartar los cambios de la anotación?')) { return; }
+      ssDel('noteDraft');
+    }
+    removeNoteModal();
+    var c = state.session && state.session.cards[m.id];
+    if (c) { c.noteBtn.focus(); }
+  }
+
+  function saveNote() {
+    var m = noteModal;
+    if (!m || !m.input) { return; }
+    var text = m.input.value.trim();
+    var saved = Notes.text(m.id);
+    if (!text && !saved) { m.input.focus(); return; }
+    if (!text && !window.confirm('¿Borrar la anotación de esta pregunta?')) { return; }
+    if (text !== saved) {
+      Notes.record(m.id, text);
+      refreshNote(m.id);
+    }
+    m.input = null; // ya no hay cambios que descartar
+    ssDel('noteDraft');
+    closeNote();
+    syncAll();
+  }
+
+  // Escape cierra la ventana y el tabulador no sale de ella
+  function noteKeydown(ev) {
+    if (!noteModal) { return; }
+    if (ev.keyCode === 27) { ev.preventDefault(); closeNote(); return; }
+    if (ev.keyCode !== 9) { return; }
+    var items = noteModal.box.querySelectorAll('textarea, button');
+    var first = items[0];
+    var last = items[items.length - 1];
+    var cur = document.activeElement;
+    if (ev.shiftKey && (cur === first || cur === noteModal.box)) { ev.preventDefault(); last.focus(); }
+    else if (!ev.shiftKey && cur === last) { ev.preventDefault(); first.focus(); }
+  }
+
   // Corrige una pregunta. Devuelve true si se ha corregido.
   function checkQuestion(qid, fromAll) {
     var s = state.session;
@@ -1769,6 +1963,7 @@
       refreshTag(q);
       refreshMaster(q);
       refreshReview(q);
+      refreshNote(q.id);
     });
     updateProgress();
   }
@@ -2619,7 +2814,8 @@
   function createSheet(rows) {
     var body = {
       properties: { title: (CFG.APP_TITLE || 'Test DFG') + ' - preguntas', locale: 'es_ES' },
-      sheets: [sheetProps(BANK_SHEET, rows.length + 50), sheetProps(FAIL_SHEET, 200), sheetProps(ANS_SHEET, 1000, ANS_HEADER.length)]
+      sheets: [sheetProps(BANK_SHEET, rows.length + 50), sheetProps(FAIL_SHEET, 200), sheetProps(ANS_SHEET, 1000, ANS_HEADER.length),
+        sheetProps(NOTE_SHEET, 1000, NOTE_HEADER.length)]
     };
     var newId;
     return api('POST', SHEETS_API, body).then(function (ss) {
@@ -2630,12 +2826,15 @@
       return api('PUT', valuesUrl(newId, FAIL_SHEET + '!A1:J1') + '?valueInputOption=RAW', { values: [FAIL_HEADER] });
     }).then(function () {
       return api('PUT', valuesUrl(newId, ANS_SHEET + '!A1:D1') + '?valueInputOption=RAW', { values: [ANS_HEADER] });
+    }).then(function () {
+      return api('PUT', valuesUrl(newId, headerRange(NOTE_SHEET, NOTE_HEADER)) + '?valueInputOption=RAW', { values: [NOTE_HEADER] });
     }).then(function () { return newId; });
   }
 
   function replaceSheet(id, rows) {
     var hadFailed = true;
     var hadAnswers = true;
+    var hadNotes = true;
     return api('GET', SHEETS_API + '/' + enc(id) + '?fields=sheets.properties').then(function (ss) {
       var props = {};
       each((ss && ss.sheets) || [], function (sh) { props[sh.properties.title] = sh.properties; });
@@ -2665,6 +2864,10 @@
         hadAnswers = false;
         reqs.push({ addSheet: sheetProps(ANS_SHEET, 1000, ANS_HEADER.length) });
       }
+      if (!props[NOTE_SHEET]) {
+        hadNotes = false;
+        reqs.push({ addSheet: sheetProps(NOTE_SHEET, 1000, NOTE_HEADER.length) });
+      }
       return api('POST', SHEETS_API + '/' + enc(id) + ':batchUpdate', { requests: reqs });
     }).then(function () {
       importLog('Borrando las preguntas anteriores…');
@@ -2680,6 +2883,11 @@
       if (!hadAnswers) {
         Answers.missingSheet = false;
         return api('PUT', valuesUrl(id, ANS_SHEET + '!A1:D1') + '?valueInputOption=RAW', { values: [ANS_HEADER] });
+      }
+    }).then(function () {
+      if (!hadNotes) {
+        Notes.missingSheet = false;
+        return api('PUT', valuesUrl(id, headerRange(NOTE_SHEET, NOTE_HEADER)) + '?valueInputOption=RAW', { values: [NOTE_HEADER] });
       }
     });
   }
@@ -2705,7 +2913,7 @@
   function doReplaceSheet() {
     var id = sheetId();
     if (!importRows || !id) { return; }
-    if (!window.confirm('Se sustituirán todas las preguntas de la hoja por las del fichero. Las preguntas falladas se conservan. ¿Continuar?')) { return; }
+    if (!window.confirm('Se sustituirán todas las preguntas de la hoja por las del fichero. Las preguntas falladas y las anotaciones se conservan. ¿Continuar?')) { return; }
     setImportButtons(false);
     importLog('Preparando la hoja…');
     replaceSheet(id, importRows).then(function () {
@@ -2774,6 +2982,13 @@
         case 'restore': setMastered(arg, false); break;
         case 'review-add': toggleReview(arg, true); break;
         case 'review-remove': toggleReview(arg, false); break;
+        case 'note': openNote(arg); break;
+        case 'note-edit': renderNote(true, Notes.text(noteModal.id)); break;
+        case 'note-save': saveNote(); break;
+        case 'note-close': closeNote(); break;
+        case 'note-back': // clic fuera de la ventana: solo cierra si no se está escribiendo
+          if (ev.target === t && !noteModal.input) { closeNote(); }
+          break;
         case 'master-visible': masterVisible(arg || ''); break;
         case 'master-correct':
           if (state.session) {
@@ -2813,6 +3028,11 @@
         onImportFile(t);
       }
     });
+
+    document.addEventListener('input', function (ev) {
+      if (noteModal && ev.target === noteModal.input) { ssSet('noteDraft', { id: noteModal.id, text: ev.target.value }); }
+    });
+    document.addEventListener('keydown', noteKeydown);
 
     window.addEventListener('hashchange', route);
     var resizeTimer = null;
