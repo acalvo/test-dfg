@@ -368,6 +368,12 @@ const SHOTS = process.env.SHOTS; // carpeta para capturas (opcional)
       await cq.locator('.ai-link[data-ai=Gemini]').click();
       assert((await page.evaluate(() => window.opened.slice(-1)[0])) === 'https://gemini.google.com/chat' && (await cq.locator('.ai-link[data-ai=Gemini]').getAttribute('target')) === '_blank', 'opens Gemini in another tab');
       assert((await page.evaluate(() => window.copied)) === forClaude && (await page.textContent('#toast')).includes('Pégala en Gemini'), 'same text copied for Gemini');
+      const nOpened = await page.evaluate(() => { window.copied = ''; return window.opened.length; });
+      await cq.locator('.copy-btn').click();
+      assert((await page.evaluate(() => window.copied)) === forClaude && (await page.textContent('#toast')) === 'Contexto copiado.', '«Copiar contexto» copies the same text');
+      assert((await page.evaluate(() => window.opened.length)) === nOpened && page.context().pages().length === 1 && page.url().endsWith('#/t/' + tid), 'and opens nothing');
+      const [cb, nbx] = await cq.evaluate(e => ['.copy-btn', '.note-btn'].map(c => { const b = e.querySelector(c).getBoundingClientRect(); return { top: b.top, left: b.left, right: b.right }; }));
+      assert(cb.top === nbx.top && nbx.left - cb.right >= 0 && nbx.left - cb.right < 20, 'next to the note button');
       await shot(page, '14-claude.png');
       await page.goto(BASE + '#/t/' + supQ.id.split('-')[0]); await page.waitForSelector('.q');
       await page.locator('.q').nth(0).locator('.ai-link[data-ai=Claude]').click();
@@ -423,7 +429,11 @@ const SHOTS = process.env.SHOTS; // carpeta para capturas (opcional)
       await mp.locator('.ai-link[data-ai=Claude]').nth(0).click();
       assert((await mp.evaluate(() => window.opened.join())) === 'https://claude.ai/project/' + PROJECT, 'mobile opens the web address');
       assert(await mp.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'AI buttons fit on mobile');
-      if (SHOTS && name === 'webkit') await mp.screenshot({ path: SHOTS + '/15-claude-mobile.png' });
+      if (SHOTS && name === 'webkit') {
+        await mp.screenshot({ path: SHOTS + '/15-claude-mobile.png' });
+        await mp.evaluate(() => window.scrollTo(0, document.querySelector('.q').getBoundingClientRect().top + window.pageYOffset - 70));
+        await mp.screenshot({ path: SHOTS + '/16-head-mobile.png' });
+      }
 
       // Playwright inyecta un estilo al hacer capturas, que la CSP bloquea: no es de la app
       const real = errors.filter(e => !e.includes('Refused to apply a stylesheet'));

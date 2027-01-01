@@ -598,9 +598,17 @@ select {
   -webkit-box-flex: 1; -webkit-flex: 1; flex: 1;
   min-height: 30px;
 }
+.q-actions { -webkit-box-flex: 0; -webkit-flex: 0 0 auto; flex: 0 0 auto; text-align: right; }
+@media (max-width: 480px) {
+  /* no caben en una línea: la anotación queda en la esquina y «Copiar contexto», debajo */
+  .q-actions {
+    display: -webkit-box; display: -webkit-flex; display: flex;
+    -webkit-box-orient: vertical; -webkit-box-direction: reverse; -webkit-flex-direction: column-reverse; flex-direction: column-reverse;
+  }
+  .q-actions .copy-btn { margin-top: 6px; }
+}
 /* anotación: discreto si no hay; amarillo fuerte (en los dos temas) si la pregunta tiene una */
-.note-btn {
-  -webkit-box-flex: 0; -webkit-flex: 0 0 auto; flex: 0 0 auto;
+.note-btn, .copy-btn {
   font: inherit;
   font-size: 13px;
   font-weight: 600;
@@ -615,7 +623,7 @@ select {
   white-space: nowrap;
   -webkit-appearance: none;
 }
-.note-btn:hover { border-color: var(--line-hover); background: var(--hover-bg); }
+.note-btn:hover, .copy-btn:hover { border-color: var(--line-hover); background: var(--hover-bg); }
 .note-btn.has-note { background: #ffc61a; border-color: #e0a800; color: #3d2c00; font-weight: 700; }
 .note-btn.has-note:hover { background: #f5b800; }
 .q-num { font-size: 13px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: .04em; margin-right: 8px; }

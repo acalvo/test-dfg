@@ -10,6 +10,7 @@ Web para practicar los tests y supuestos prácticos de las carpetas de PDFs, con
 - En cada pregunta, la última vez que se respondió y cuántas veces se ha acertado y fallado.
 - Botón **Añadir anotación** en cada pregunta, para guardar un texto libre. Si la pregunta ya tiene una, el botón es amarillo y dice **Ver anotación**.
 - Botones **Preguntar a Claude** y **Preguntar a Gemini** en cada pregunta: la copian y abren Claude (en un proyecto) o Gemini para pegarla y preguntar una duda.
+- Botón **Copiar contexto** en cada pregunta: copia ese mismo texto sin abrir nada.
 - Sección **Curva del olvido**: propone repasar cada test completado a los 2, 7, 15 y 30 días (ver [Curva del olvido](#curva-del-olvido)).
 - En el ordenador, el botón ☰ de la barra superior oculta y vuelve a mostrar el menú lateral, para dejar más sitio a los tests. La elección se recuerda en cada dispositivo.
 - En el menú, junto a cada test, un check verde si se han respondido alguna vez todas sus preguntas (en una o varias veces, en cualquier dispositivo) y un reloj naranja si solo algunas, o si hay respuestas en curso sin corregir en este dispositivo.

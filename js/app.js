@@ -1603,7 +1603,10 @@
     var noteBtn = el('button', { type: 'button', 'class': 'note-btn', 'data-act': 'note', 'data-arg': q.id });
     root.appendChild(el('div', { 'class': 'q-head' }, [
       el('div', { 'class': 'q-info' }, [el('span', { 'class': 'q-num', text: q.label }), tag, status]),
-      noteBtn
+      el('div', { 'class': 'q-actions' }, [
+        el('button', { type: 'button', 'class': 'copy-btn', 'data-act': 'copy-context', 'data-arg': q.id, title: 'Copia la pregunta para pegarla donde quieras' }, 'Copiar contexto'),
+        noteBtn
+      ])
     ]));
     var hist = el('div', { 'class': 'q-hist' });
     root.appendChild(hist);
@@ -1968,11 +1971,15 @@
     return ok;
   }
 
-  function askAi(qid, name) {
+  // Copia el contexto de la pregunta y avisa con el mensaje indicado
+  function copyContext(qid, msg) {
     var ok = copyText(aiText(state.bank.questions[qid]));
+    showToast(ok ? msg : 'El navegador no ha dejado copiar la pregunta: cópiala a mano.');
+  }
+
+  function askAi(qid, name) {
     var how = isMobile() ? '' : ' con ' + (/Mac/.test(navigator.userAgent) ? '⌘V' : 'Ctrl+V');
-    showToast(ok ? 'Pregunta copiada. Pégala en ' + name + how + ' y escribe tu duda.'
-      : 'El navegador no ha dejado copiar la pregunta: cópiala a mano.');
+    copyContext(qid, 'Pregunta copiada. Pégala en ' + name + how + ' y escribe tu duda.');
   }
 
   var toastTimer = null;
@@ -3127,6 +3134,7 @@
         case 'review-add': toggleReview(arg, true); break;
         case 'review-remove': toggleReview(arg, false); break;
         case 'ask-ai': askAi(arg, t.getAttribute('data-ai')); break; // y el enlace abre Claude o Gemini
+        case 'copy-context': copyContext(arg, 'Contexto copiado.'); break;
         case 'note': openNote(arg); break;
         case 'note-edit': renderNote(true, Notes.text(noteModal.id)); break;
         case 'note-save': saveNote(); break;
