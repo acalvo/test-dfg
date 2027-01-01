@@ -9,6 +9,7 @@ Web para practicar los tests y supuestos prácticos de las carpetas de PDFs, con
 - Sección **Preguntas falladas**: cada pregunta fallada se añade sola, y se quita con «Ya la domino» (o con «Quitar de falladas las acertadas» tras corregir).
 - En cada pregunta, la última vez que se respondió y cuántas veces se ha acertado y fallado.
 - Botón **Añadir anotación** en cada pregunta, para guardar un texto libre. Si la pregunta ya tiene una, el botón es amarillo y dice **Ver anotación**.
+- Botón **Preguntar a Claude** en cada pregunta: la copia y abre un proyecto de Claude para pegarla y preguntar una duda.
 - Sección **Curva del olvido**: propone repasar cada test completado a los 2, 7, 15 y 30 días (ver [Curva del olvido](#curva-del-olvido)).
 - En el ordenador, el botón ☰ de la barra superior oculta y vuelve a mostrar el menú lateral, para dejar más sitio a los tests. La elección se recuerda en cada dispositivo.
 - En el menú, junto a cada test, un check verde si se han respondido alguna vez todas sus preguntas (en una o varias veces, en cualquier dispositivo) y un reloj naranja si solo algunas, o si hay respuestas en curso sin corregir en este dispositivo.
@@ -114,6 +115,7 @@ En GitHub: **Settings → Pages → Build and deployment → Deploy from a branc
 - En **Preguntas falladas**, el botón de arriba quita de la lista todas las visibles: las de la carpeta elegida en el filtro o, sin filtro, la lista entera («Vaciar la lista de falladas»). Pide confirmación y también las marca como `dominada`.
 - Cada pregunta corregida (acertada o fallada) se añade como una fila a la pestaña `respuestas`: `email`, `id`, `fecha` (`AAAA-MM-DD HH:MM`) y `resultado` (`acierto` o `fallo`). Las filas nunca se modifican. Las preguntas sin contestar y las anuladas no se registran. Si la hoja se creó antes de que existiera esta pestaña, la web la crea sola la primera vez que guarda una respuesta.
 - **Anotaciones**: cada persona tiene las suyas, y se ven en todos sus dispositivos, tanto en los tests como en Preguntas falladas. Se guardan en la pestaña `anotaciones`: `email`, `id`, `fecha` y `texto`. Cada vez que se guarda una se añade una fila, y vale la más reciente de cada pregunta; para borrarla se guarda con el texto vacío. Si la hoja no tiene esta pestaña, la web la crea al guardar la primera. Si la página se recarga mientras se escribe, el texto sin guardar se recupera.
+- **Preguntar a Claude**: copia el supuesto, la pregunta y las opciones y abre el proyecto de `CLAUDE_PROJECT_ID` (`js/config.js`) en Claude Desktop; en el móvil, su dirección web. Si la pregunta ya está corregida, copia también tu respuesta, la oficial y las explicaciones. El texto hay que pegarlo, porque los enlaces a un proyecto de Claude no lo pueden llevar. El proyecto es el mismo para las dos cuentas: solo lo abre quien tiene acceso a él en Claude. Sin `CLAUDE_PROJECT_ID`, el botón no aparece.
 
 ## Estadísticas
 

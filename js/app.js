@@ -1650,6 +1650,13 @@
       masterBtn = el('button', { type: 'button', 'class': 'btn small secondary', 'data-act': 'master', 'data-arg': q.id }, 'Ya la domino: quitar de falladas');
       foot.appendChild(masterBtn);
     }
+    if (CFG.CLAUDE_PROJECT_ID) {
+      foot.appendChild(el('a', {
+        'class': 'btn small ghost claude-btn', 'data-act': 'claude', 'data-arg': q.id,
+        href: claudeUrl(), target: isMobile() ? '_blank' : null, rel: 'noopener',
+        title: 'Copia la pregunta y abre el proyecto en Claude'
+      }, 'Preguntar a Claude'));
+    }
     root.appendChild(foot);
     var feedback = el('div', { 'class': 'q-feedback' });
     root.appendChild(feedback);
@@ -1899,6 +1906,77 @@
     var cur = document.activeElement;
     if (ev.shiftKey && (cur === first || cur === noteModal.box)) { ev.preventDefault(); last.focus(); }
     else if (!ev.shiftKey && cur === last) { ev.preventDefault(); first.focus(); }
+  }
+
+  /* ---------- Preguntar a Claude ----------
+   * El enlace abre el proyecto de Claude, pero no puede llevar el texto (Claude solo lo admite
+   * en chats nuevos, fuera de proyectos): se copia al portapapeles para pegarlo allí. */
+
+  function isMobile() {
+    return /iPhone|iPad|iPod|Android/.test(navigator.userAgent) ||
+      (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1); // iPad
+  }
+
+  // En el ordenador, Claude Desktop; en el móvil, la dirección web
+  function claudeUrl() {
+    return (isMobile() ? 'https' : 'claude') + '://claude.ai/project/' + enc(CFG.CLAUDE_PROJECT_ID);
+  }
+
+  function claudeText(q) {
+    var res = resultOf(q);
+    var sel = state.session.sel[q.id];
+    var out = ['Tengo una duda sobre esta pregunta de test de mi oposición.',
+      'Test: ' + q.test.path.split('/').concat([q.test.name]).join(' › ') + ' (' + q.label + ')'];
+    if (q.ctx.length) { out.push('Supuesto:\n' + q.ctx.map(function (c) { return c.text; }).join('\n\n')); }
+    out.push('Pregunta:\n' + q.text);
+    out.push(q.options.map(function (o) { return o.letter + ') ' + o.text; }).join('\n'));
+    if (!res) {
+      // sin corregir no se incluye la solución
+      out.push('Todavía no la he corregido: no me digas cuál es la correcta si no te lo pido.');
+    } else {
+      out.push((sel ? 'Mi respuesta: ' + sel + ')' : 'La he dejado sin contestar.') + '\n' +
+        (q.answer ? 'Respuesta oficial: ' + q.answer + ')' : 'La pregunta está anulada: no tiene respuesta oficial.'));
+      var notes = q.explanation ? [q.explanation] : [];
+      each(q.options, function (o) { if (q.optExpl[o.letter]) { notes.push(o.letter + ') ' + q.optExpl[o.letter]); } });
+      if (notes.length) { out.push('Explicación:\n' + notes.join('\n')); }
+    }
+    out.push('Mi duda: ');
+    return out.join('\n\n');
+  }
+
+  // Copia en el momento del clic: después, el foco pasa a Claude y el navegador ya no deja
+  function copyText(text) {
+    var prev = document.activeElement;
+    var ta = el('textarea', { 'class': 'copy-buffer', readonly: true, 'aria-hidden': 'true' });
+    var ok = false;
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.setSelectionRange(0, text.length);
+    try { ok = document.execCommand('copy'); } catch (e) { /* no permitido */ }
+    document.body.removeChild(ta);
+    if (prev && prev.focus) { prev.focus(); }
+    return ok;
+  }
+
+  function askClaude(qid) {
+    var ok = copyText(claudeText(state.bank.questions[qid]));
+    var how = isMobile() ? '' : ' con ' + (/Mac/.test(navigator.userAgent) ? '⌘V' : 'Ctrl+V');
+    showToast(ok ? 'Pregunta copiada. Pégala en Claude' + how + ' y escribe tu duda.'
+      : 'El navegador no ha dejado copiar la pregunta: cópiala a mano.');
+  }
+
+  var toastTimer = null;
+  function showToast(msg) {
+    var t = $('toast');
+    if (!t) {
+      t = el('div', { id: 'toast', 'class': 'toast', role: 'status' });
+      $('layout').appendChild(t);
+    }
+    t.textContent = msg;
+    setClass(t, 'hidden', false);
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { setClass(t, 'hidden', true); }, 8000);
   }
 
   // Corrige una pregunta. Devuelve true si se ha corregido.
@@ -3039,6 +3117,7 @@
         case 'restore': setMastered(arg, false); break;
         case 'review-add': toggleReview(arg, true); break;
         case 'review-remove': toggleReview(arg, false); break;
+        case 'claude': askClaude(arg); break; // y el enlace abre Claude
         case 'note': openNote(arg); break;
         case 'note-edit': renderNote(true, Notes.text(noteModal.id)); break;
         case 'note-save': saveNote(); break;

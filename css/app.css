@@ -704,6 +704,24 @@ select {
 .group-title { font-size: 16px; margin: 26px 0 10px; }
 .group-title a { color: var(--text); }
 
+/* Preguntar a Claude */
+.q-foot .claude-btn { margin-left: auto; margin-right: 0; }
+.copy-buffer { position: fixed; top: 0; left: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; font-size: 16px; }
+.toast {
+  position: fixed;
+  left: 14px; right: 14px; bottom: 90px;
+  z-index: 40;
+  max-width: 460px;
+  margin: 0 auto;
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: #1d2330;
+  border: 1px solid #44526a;
+  color: #fff;
+  font-size: 15px;
+  text-align: center;
+}
+
 /* Ventana de la anotación */
 .modal-open { overflow: hidden; }
 .modal-back {

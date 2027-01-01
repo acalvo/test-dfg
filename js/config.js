@@ -17,5 +17,9 @@ var CONFIG = {
     'bcb45fe9c719b5b6d9a0ed6f0b6aa3473da69298422dafbf24108a30b2d910f0'
   ],
 
+  // Proyecto de Claude que abre el botón «Preguntar a Claude»: es el final de su dirección,
+  // claude.ai/project/<ID>. No es secreto: solo lo abre quien tiene acceso en Claude.
+  CLAUDE_PROJECT_ID: '01a2d225-c6b3-79a8-b38a-7c4c494e2c12',
+
   APP_TITLE: 'Test DFG'
 };

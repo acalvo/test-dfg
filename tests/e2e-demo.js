@@ -343,6 +343,32 @@ const SHOTS = process.env.SHOTS; // carpeta para capturas (opcional)
       await page.reload(); await page.waitForSelector('.q');
       assert((await page.locator('.note-btn.has-note').count()) === 0, 'deletion persists');
 
+      // preguntar a Claude: copia la pregunta y abre el proyecto (aquí se anula la apertura)
+      const PROJECT = /CLAUDE_PROJECT_ID: '([0-9a-f-]{36})'/.exec(require('fs').readFileSync(require('path').join(__dirname, '..', 'js', 'config.js'), 'utf8'))[1];
+      const spy = p => p.evaluate(() => {
+        window.opened = [];
+        window.addEventListener('click', ev => { const a = ev.target.closest('.claude-btn'); if (a) { ev.preventDefault(); window.opened.push(a.href); } });
+        document.addEventListener('copy', () => { window.copied = document.activeElement.value; });
+      });
+      await page.goto(BASE + '#/t/' + tid); await page.waitForSelector('.q');
+      await page.click('.toolbar [data-act=reset]'); await page.waitForSelector('.q');
+      await spy(page);
+      const cq = page.locator('.q').nth(0), cRow = rowsJson.filter(r => r.id === tid + '-1')[0];
+      await cq.locator('.claude-btn').click();
+      let copied = await page.evaluate(() => window.copied);
+      assert((await page.evaluate(() => window.opened.join())) === 'claude://claude.ai/project/' + PROJECT, 'opens the Claude project');
+      assert(copied.includes(cRow.text) && copied.includes('\nd) ') && copied.endsWith('Mi duda: '), 'question and options copied');
+      assert(!copied.includes('Respuesta oficial') && !copied.includes('Explicación'), 'no spoilers before correcting');
+      assert((await page.textContent('#toast')).startsWith('Pregunta copiada') && !(await page.locator('.copy-buffer').count()), 'notice shown');
+      await cq.locator('label.opt').nth(1).click(); await cq.locator('[data-act=check]').click();
+      await cq.locator('.claude-btn').click();
+      copied = await page.evaluate(() => window.copied);
+      assert(copied.includes('Mi respuesta: b)\nRespuesta oficial: a)') && copied.includes('Explicación:\n'), 'answers and explanation copied once corrected');
+      await shot(page, '14-claude.png');
+      await page.goto(BASE + '#/t/' + supQ.id.split('-')[0]); await page.waitForSelector('.q');
+      await page.locator('.q').nth(0).locator('.claude-btn').click();
+      assert((await page.evaluate(() => window.copied)).includes('Supuesto:\n' + supCtx.text), 'supuesto copied too');
+
       // tema: sigue al sistema; el interruptor fuerza el otro y al volver sigue de nuevo al sistema
       const theme = () => page.evaluate(() => [document.documentElement.classList.contains('theme-dark') ? 'dark' : 'light',
         getComputedStyle(document.body).backgroundColor, document.getElementById('themeSwitch').getAttribute('aria-checked'),
@@ -387,6 +413,13 @@ const SHOTS = process.env.SHOTS; // carpeta para capturas (opcional)
       if (SHOTS && name === 'webkit') await mp.screenshot({ path: SHOTS + '/13-note-mobile.png' });
       await mp.goto(BASE + '#/falladas'); await mp.waitForSelector('.q');
       assert((await mp.textContent('.note-btn')) === 'Ver anotación', 'note also available in failed questions');
+
+      // en el móvil se abre la dirección web del proyecto
+      await spy(mp);
+      await mp.locator('.claude-btn').nth(0).click();
+      assert((await mp.evaluate(() => window.opened.join())) === 'https://claude.ai/project/' + PROJECT, 'mobile opens the web address');
+      assert(await mp.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'Claude button fits on mobile');
+      if (SHOTS && name === 'webkit') await mp.screenshot({ path: SHOTS + '/15-claude-mobile.png' });
 
       // Playwright inyecta un estilo al hacer capturas, que la CSP bloquea: no es de la app
       const real = errors.filter(e => !e.includes('Refused to apply a stylesheet'));
