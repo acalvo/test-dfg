@@ -704,8 +704,9 @@ select {
 .group-title { font-size: 16px; margin: 26px 0 10px; }
 .group-title a { color: var(--text); }
 
-/* Preguntar a Claude */
-.q-foot .claude-btn { margin-left: auto; margin-right: 0; }
+/* Preguntar a Claude o a Gemini */
+.ai-links { margin-left: auto; text-align: right; }
+.q-foot .ai-link { margin-right: 0; margin-left: 4px; }
 .copy-buffer { position: fixed; top: 0; left: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; font-size: 16px; }
 .toast {
   position: fixed;

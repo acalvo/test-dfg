@@ -347,26 +347,30 @@ const SHOTS = process.env.SHOTS; // carpeta para capturas (opcional)
       const PROJECT = /CLAUDE_PROJECT_ID: '([0-9a-f-]{36})'/.exec(require('fs').readFileSync(require('path').join(__dirname, '..', 'js', 'config.js'), 'utf8'))[1];
       const spy = p => p.evaluate(() => {
         window.opened = [];
-        window.addEventListener('click', ev => { const a = ev.target.closest('.claude-btn'); if (a) { ev.preventDefault(); window.opened.push(a.href); } });
+        window.addEventListener('click', ev => { const a = ev.target.closest('.ai-link'); if (a) { ev.preventDefault(); window.opened.push(a.href); } });
         document.addEventListener('copy', () => { window.copied = document.activeElement.value; });
       });
       await page.goto(BASE + '#/t/' + tid); await page.waitForSelector('.q');
       await page.click('.toolbar [data-act=reset]'); await page.waitForSelector('.q');
       await spy(page);
       const cq = page.locator('.q').nth(0), cRow = rowsJson.filter(r => r.id === tid + '-1')[0];
-      await cq.locator('.claude-btn').click();
+      await cq.locator('.ai-link[data-ai=Claude]').click();
       let copied = await page.evaluate(() => window.copied);
       assert((await page.evaluate(() => window.opened.join())) === 'claude://claude.ai/project/' + PROJECT, 'opens the Claude project');
       assert(copied.includes(cRow.text) && copied.includes('\nd) ') && copied.endsWith('Mi duda: '), 'question and options copied');
       assert(!copied.includes('Respuesta oficial') && !copied.includes('Explicación'), 'no spoilers before correcting');
       assert((await page.textContent('#toast')).startsWith('Pregunta copiada') && !(await page.locator('.copy-buffer').count()), 'notice shown');
       await cq.locator('label.opt').nth(1).click(); await cq.locator('[data-act=check]').click();
-      await cq.locator('.claude-btn').click();
+      await cq.locator('.ai-link[data-ai=Claude]').click();
       copied = await page.evaluate(() => window.copied);
       assert(copied.includes('Mi respuesta: b)\nRespuesta oficial: a)') && copied.includes('Explicación:\n'), 'answers and explanation copied once corrected');
+      const forClaude = copied;
+      await cq.locator('.ai-link[data-ai=Gemini]').click();
+      assert((await page.evaluate(() => window.opened.slice(-1)[0])) === 'https://gemini.google.com/chat' && (await cq.locator('.ai-link[data-ai=Gemini]').getAttribute('target')) === '_blank', 'opens Gemini in another tab');
+      assert((await page.evaluate(() => window.copied)) === forClaude && (await page.textContent('#toast')).includes('Pégala en Gemini'), 'same text copied for Gemini');
       await shot(page, '14-claude.png');
       await page.goto(BASE + '#/t/' + supQ.id.split('-')[0]); await page.waitForSelector('.q');
-      await page.locator('.q').nth(0).locator('.claude-btn').click();
+      await page.locator('.q').nth(0).locator('.ai-link[data-ai=Claude]').click();
       assert((await page.evaluate(() => window.copied)).includes('Supuesto:\n' + supCtx.text), 'supuesto copied too');
 
       // tema: sigue al sistema; el interruptor fuerza el otro y al volver sigue de nuevo al sistema
@@ -416,9 +420,9 @@ const SHOTS = process.env.SHOTS; // carpeta para capturas (opcional)
 
       // en el móvil se abre la dirección web del proyecto
       await spy(mp);
-      await mp.locator('.claude-btn').nth(0).click();
+      await mp.locator('.ai-link[data-ai=Claude]').nth(0).click();
       assert((await mp.evaluate(() => window.opened.join())) === 'https://claude.ai/project/' + PROJECT, 'mobile opens the web address');
-      assert(await mp.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'Claude button fits on mobile');
+      assert(await mp.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'AI buttons fit on mobile');
       if (SHOTS && name === 'webkit') await mp.screenshot({ path: SHOTS + '/15-claude-mobile.png' });
 
       // Playwright inyecta un estilo al hacer capturas, que la CSP bloquea: no es de la app

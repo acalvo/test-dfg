@@ -1650,13 +1650,10 @@
       masterBtn = el('button', { type: 'button', 'class': 'btn small secondary', 'data-act': 'master', 'data-arg': q.id }, 'Ya la domino: quitar de falladas');
       foot.appendChild(masterBtn);
     }
-    if (CFG.CLAUDE_PROJECT_ID) {
-      foot.appendChild(el('a', {
-        'class': 'btn small ghost claude-btn', 'data-act': 'claude', 'data-arg': q.id,
-        href: claudeUrl(), target: isMobile() ? '_blank' : null, rel: 'noopener',
-        title: 'Copia la pregunta y abre el proyecto en Claude'
-      }, 'Preguntar a Claude'));
-    }
+    var ai = el('span', { 'class': 'ai-links' });
+    if (CFG.CLAUDE_PROJECT_ID) { ai.appendChild(aiLink('Claude', q.id, claudeUrl(), isMobile())); }
+    ai.appendChild(aiLink('Gemini', q.id, GEMINI_URL, true));
+    foot.appendChild(ai);
     root.appendChild(foot);
     var feedback = el('div', { 'class': 'q-feedback' });
     root.appendChild(feedback);
@@ -1908,9 +1905,21 @@
     else if (!ev.shiftKey && cur === last) { ev.preventDefault(); first.focus(); }
   }
 
-  /* ---------- Preguntar a Claude ----------
-   * El enlace abre el proyecto de Claude, pero no puede llevar el texto (Claude solo lo admite
-   * en chats nuevos, fuera de proyectos): se copia al portapapeles para pegarlo allí. */
+  /* ---------- Preguntar a Claude o a Gemini ----------
+   * Los enlaces no pueden llevar el texto (Claude solo lo admite en chats nuevos, fuera de
+   * proyectos, y Gemini no lo admite): se copia al portapapeles para pegarlo allí. */
+
+  // Google declara /chat como enlace de sus apps (iPhone, Mac y Android): el sistema abre la app
+  // si está instalada y, si no, la web. Con la dirección habitual, /app, el iPhone y el Mac no
+  // la abren. Ver gemini.google.com/.well-known/apple-app-site-association
+  var GEMINI_URL = 'https://gemini.google.com/chat';
+
+  function aiLink(name, qid, url, newTab) {
+    return el('a', {
+      'class': 'btn small ghost ai-link', 'data-act': 'ask-ai', 'data-arg': qid, 'data-ai': name,
+      href: url, target: newTab ? '_blank' : null, rel: 'noopener', title: 'Copia la pregunta y abre ' + name
+    }, 'Preguntar a ' + name);
+  }
 
   function isMobile() {
     return /iPhone|iPad|iPod|Android/.test(navigator.userAgent) ||
@@ -1922,7 +1931,7 @@
     return (isMobile() ? 'https' : 'claude') + '://claude.ai/project/' + enc(CFG.CLAUDE_PROJECT_ID);
   }
 
-  function claudeText(q) {
+  function aiText(q) {
     var res = resultOf(q);
     var sel = state.session.sel[q.id];
     var out = ['Tengo una duda sobre esta pregunta de test de mi oposición.',
@@ -1944,7 +1953,7 @@
     return out.join('\n\n');
   }
 
-  // Copia en el momento del clic: después, el foco pasa a Claude y el navegador ya no deja
+  // Copia en el momento del clic: después, el foco pasa a la otra aplicación y el navegador ya no deja
   function copyText(text) {
     var prev = document.activeElement;
     var ta = el('textarea', { 'class': 'copy-buffer', readonly: true, 'aria-hidden': 'true' });
@@ -1959,10 +1968,10 @@
     return ok;
   }
 
-  function askClaude(qid) {
-    var ok = copyText(claudeText(state.bank.questions[qid]));
+  function askAi(qid, name) {
+    var ok = copyText(aiText(state.bank.questions[qid]));
     var how = isMobile() ? '' : ' con ' + (/Mac/.test(navigator.userAgent) ? '⌘V' : 'Ctrl+V');
-    showToast(ok ? 'Pregunta copiada. Pégala en Claude' + how + ' y escribe tu duda.'
+    showToast(ok ? 'Pregunta copiada. Pégala en ' + name + how + ' y escribe tu duda.'
       : 'El navegador no ha dejado copiar la pregunta: cópiala a mano.');
   }
 
@@ -3117,7 +3126,7 @@
         case 'restore': setMastered(arg, false); break;
         case 'review-add': toggleReview(arg, true); break;
         case 'review-remove': toggleReview(arg, false); break;
-        case 'claude': askClaude(arg); break; // y el enlace abre Claude
+        case 'ask-ai': askAi(arg, t.getAttribute('data-ai')); break; // y el enlace abre Claude o Gemini
         case 'note': openNote(arg); break;
         case 'note-edit': renderNote(true, Notes.text(noteModal.id)); break;
         case 'note-save': saveNote(); break;
