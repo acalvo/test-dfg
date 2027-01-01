@@ -201,6 +201,17 @@ const synced = () => document.body && document.body.classList.contains('state-ap
       await page.click('[data-act=note-close]');
       assert((await page.textContent('#failBadge')) === '1', 'badge after reload = 1');
 
+      // una pestaña nueva descarga el banco (para tener las correcciones de la hoja)
+      g.log.length = 0;
+      const tab2 = await page.context().newPage();
+      await tab2.goto(BASE + '#/'); await tab2.waitForSelector('body.state-app');
+      assert(g.log.length === 1 && g.log[0].includes('preguntas'), 'new tab downloads the bank');
+      await tab2.waitForFunction(() => Object.keys(sessionStorage).some(k => k.indexOf('tdfg:bankAt:') === 0));
+      await tab2.close();
+      g.log.length = 0;
+      await page.reload(); await page.waitForSelector('body.state-app');
+      assert(g.log.length === 1 && !g.log[0].includes('preguntas'), 'first tab can use the newer copy');
+
       // 4b) acertada añadida a falladas -> fila con veces=0
       await page.goto(BASE + '#/t/' + tid); await page.waitForSelector('.q');
       await q(2).locator('label.opt').nth(0).click(); await q(2).locator('[data-act=check]').click(); // P3 = a (correcta)
@@ -253,6 +264,29 @@ const synced = () => document.body && document.body.classList.contains('state-ap
       await page.click('#btnReplace');
       await page.waitForFunction(() => /Recargando/.test(document.getElementById('importLog').textContent));
       assert(g.sheets.SHEET1.preguntas.length === bankRows.length + 1 && g.sheets.SHEET1.falladas.length === before && g.sheets.SHEET1.respuestas.length === beforeAns, 'replace keeps falladas and respuestas');
+
+      // 7b) tras reemplazarlas se descargan de nuevo; al salir se borran del dispositivo
+      const storedBanks = () => page.evaluate(() => new Promise((res, rej) => {
+        const o = indexedDB.open('tdfg', 1);
+        o.onerror = () => rej(o.error);
+        o.onsuccess = () => { const c = o.result.transaction('bank').objectStore('bank').count(); c.onsuccess = () => { o.result.close(); res(c.result); }; };
+      }));
+      g.log.length = 0;
+      await page.waitForEvent('load'); await page.waitForSelector('body.state-app');
+      assert(g.log.some(l => l.includes('batchGet') && l.includes('preguntas')), 'bank downloaded again after replacing it');
+      await page.waitForFunction(() => Object.keys(sessionStorage).some(k => k.indexOf('tdfg:bankAt:') === 0));
+      assert((await storedBanks()) === 1, 'one copy on the device');
+      await page.click('[data-act=logout]'); await page.waitForSelector('[data-act=login]');
+      await page.waitForTimeout(500);
+      assert((await storedBanks()) === 0, 'logging out deletes the questions from the device');
+
+      // 7c) sin IndexedDB: funciona igual, descargando el banco en cada recarga
+      const g6 = makeGoogle({ email: 'usuario1@example.com' });
+      const p6 = await newPage(g6);
+      await p6.addInitScript(() => Object.defineProperty(window, 'indexedDB', { value: undefined }));
+      await p6.goto(BASE); await p6.click('[data-act=login]'); await p6.waitForSelector('body.state-app');
+      await p6.reload(); await p6.waitForSelector('body.state-app');
+      assert(g6.log.filter(l => l.includes('preguntas')).length >= 2 && (await p6.locator('a[data-nav^="t:"]').count()) > 0, 'works without IndexedDB');
 
       // 8) sesión caducada al abrir y renovación silenciosa fallida -> login (sin bucle)
       const g4 = makeGoogle({ email: 'usuario1@example.com' });

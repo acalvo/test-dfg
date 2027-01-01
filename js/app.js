@@ -197,6 +197,58 @@
   function ssSet(k, v) { storeSet('sessionStorage', k, v); }
   function ssDel(k) { storeDel('sessionStorage', k); }
 
+  /* ---------- copia del banco de preguntas en IndexedDB (no cabe en sessionStorage) ----------
+   * Solo la usan las recargas: cada pestaña guarda en sessionStorage cuándo descargó el banco,
+   * y una pestaña nueva, que no tiene esa marca, lo descarga otra vez. Así las correcciones de
+   * la hoja llegan al abrir la web. Si IndexedDB falla, se descarga siempre. */
+
+  var BankCache = {
+    // Ejecuta fn(almacén) en una transacción. Se resuelve con el resultado de la petición que devuelve fn.
+    run: function (mode, fn) {
+      return new Promise(function (resolve, reject) {
+        var timer = setTimeout(function () { reject(new Error('IndexedDB no responde')); }, 4000);
+        function fail() { clearTimeout(timer); reject(new Error('IndexedDB no disponible')); }
+        var open = window.indexedDB.open('tdfg', 1); // si no existe, la excepción rechaza la promesa
+        open.onupgradeneeded = function () { open.result.createObjectStore('bank'); };
+        open.onerror = fail;
+        open.onsuccess = function () {
+          var db = open.result;
+          try {
+            var tx = db.transaction('bank', mode);
+            var req = fn(tx.objectStore('bank'));
+            tx.oncomplete = function () { clearTimeout(timer); db.close(); resolve(req.result); };
+            tx.onabort = function () { db.close(); fail(); };
+          } catch (e) { db.close(); fail(); }
+        };
+      });
+    },
+
+    // Filas guardadas, o null si hay que descargarlas
+    get: function (id) {
+      var at = ssGet('bankAt:' + id, 0);
+      if (!at) { return Promise.resolve(null); }
+      return BankCache.run('readonly', function (st) { return st.get(id); }).then(function (e) {
+        // otra pestaña puede haber guardado una copia más reciente: también vale
+        return e && e.at >= at && e.rows && e.rows.length ? e.rows : null;
+      }).then(null, function () { return null; });
+    },
+
+    put: function (id, rows) {
+      var at = Date.now();
+      BankCache.run('readwrite', function (st) { return st.put({ at: at, rows: rows }, id); }).then(function () {
+        ssSet('bankAt:' + id, at);
+      }, function () { /* sin copia: la próxima recarga lo descarga */ });
+    },
+
+    // La pestaña vuelve a descargar el banco en la próxima recarga
+    expire: function (id) { ssDel('bankAt:' + id); },
+
+    // Borra las preguntas del dispositivo (al salir)
+    clear: function () {
+      BankCache.run('readwrite', function (st) { return st.clear(); }).then(null, function () { /* ignorar */ });
+    }
+  };
+
   /* ---------- peticiones HTTP ---------- */
 
   function xhr(method, url, body, token) {
@@ -921,7 +973,11 @@
 
   function loadRemote() {
     var id = sheetId();
-    var cached = ssGet('bank:' + id, null);
+    return BankCache.get(id).then(function (cached) { return fetchRemote(id, cached); });
+  }
+
+  // cached: filas del banco si ya se tienen (entonces no se piden)
+  function fetchRemote(id, cached) {
     function get() {
       var ranges = [FAIL_SHEET + '!A2:J'];
       if (!Answers.missingSheet) { ranges.push(ANS_SHEET + '!A2:D'); }
@@ -934,7 +990,7 @@
         // los resultados llegan en el orden en que se han pedido
         function next() { return (vr.shift() || {}).values || []; }
         var bankRows = cached || next();
-        if (!cached && bankRows.length) { ssSet('bank:' + id, bankRows); }
+        if (!cached && bankRows.length) { BankCache.put(id, bankRows); }
         return {
           bankRows: bankRows,
           failRows: next(),
@@ -2898,7 +2954,7 @@
     importLog('Creando la hoja de cálculo…');
     createSheet(importRows).then(function (newId) {
       lsSet('sheetIdLocal', newId);
-      ssDel('bank:' + newId);
+      BankCache.expire(newId);
       importLog('Hoja creada.\n\nID: ' + newId + '\n\nPasos siguientes:\n' +
         '1. Pon este ID en SPREADSHEET_ID dentro de js/config.js y publica el cambio.\n' +
         '2. Abre la hoja en Google Drive y compártela como Editor con la otra cuenta autorizada.\n\n' +
@@ -2917,7 +2973,7 @@
     setImportButtons(false);
     importLog('Preparando la hoja…');
     replaceSheet(id, importRows).then(function () {
-      ssDel('bank:' + id);
+      BankCache.expire(id);
       importLog('Preguntas reemplazadas. Recargando…');
       setTimeout(function () { location.reload(); }, 1200);
     }, function (err) {
@@ -2947,6 +3003,7 @@
     Auth.clear();
     lsDel('email');
     try { sessionStorage.clear(); } catch (e) { /* ignorar */ }
+    BankCache.clear();
     state.user = null;
     state.bank = null;
     history.replaceState(null, document.title, location.pathname + location.search);
@@ -3004,7 +3061,7 @@
           t.textContent = hasClass(t.parentNode, 'open') ? 'Ocultar enunciado del supuesto' : 'Ver enunciado del supuesto';
           break;
         case 'retry-sync': syncAll(); break;
-        case 'reload-bank': ssDel('bank:' + sheetId()); location.reload(); break;
+        case 'reload-bank': BankCache.expire(sheetId()); location.reload(); break;
         case 'create-sheet': doCreateSheet(); break;
         case 'replace-sheet': doReplaceSheet(); break;
         case 'forget-sheet': lsDel('sheetIdLocal'); location.reload(); break;
