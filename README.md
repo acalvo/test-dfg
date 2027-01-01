@@ -9,7 +9,7 @@ Web para practicar los tests y supuestos prácticos de las carpetas de PDFs, con
 - Sección **Preguntas falladas**: cada pregunta fallada se añade sola, y se quita con «Ya la domino» (o con «Quitar de falladas las acertadas» tras corregir).
 - En cada pregunta, la última vez que se respondió y cuántas veces se ha acertado y fallado.
 - Botón **Añadir anotación** en cada pregunta, para guardar un texto libre. Si la pregunta ya tiene una, el botón es amarillo y dice **Ver anotación**.
-- Botones **Preguntar a Claude** y **Preguntar a Gemini** en cada pregunta: la copian y abren Claude (en un proyecto) o Gemini para pegarla y preguntar una duda.
+- Botones **Preguntar a Claude** y **Preguntar a Gemini** en cada pregunta, con el icono de cada uno: la copian y abren Claude (en un proyecto) o Gemini para pegarla y preguntar una duda.
 - Botón **Copiar contexto** en cada pregunta: copia ese mismo texto sin abrir nada.
 - Sección **Curva del olvido**: propone repasar cada test completado a los 2, 7, 15 y 30 días (ver [Curva del olvido](#curva-del-olvido)).
 - En el ordenador, el botón ☰ de la barra superior oculta y vuelve a mostrar el menú lateral, para dejar más sitio a los tests. La elección se recuerda en cada dispositivo.

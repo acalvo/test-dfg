@@ -364,6 +364,8 @@ const SHOTS = process.env.SHOTS; // carpeta para capturas (opcional)
       await cq.locator('.ai-link[data-ai=Claude]').click();
       copied = await page.evaluate(() => window.copied);
       assert(copied.includes('Mi respuesta: b)\nRespuesta oficial: a)') && copied.includes('Explicación:\n'), 'answers and explanation copied once corrected');
+      const icons = await cq.locator('.ai-link').evaluateAll(as => as.map(a => { const b = a.getBoundingClientRect(); return a.getAttribute('aria-label') + '|' + a.textContent + '|' + (b.width < 45 && a.querySelector('svg').getBoundingClientRect().width === 18); }));
+      assert(icons.join() === 'Preguntar a Claude||true,Preguntar a Gemini||true', 'AI buttons are icons with an accessible name: ' + icons);
       const forClaude = copied;
       await cq.locator('.ai-link[data-ai=Gemini]').click();
       assert((await page.evaluate(() => window.opened.slice(-1)[0])) === 'https://gemini.google.com/chat' && (await cq.locator('.ai-link[data-ai=Gemini]').getAttribute('target')) === '_blank', 'opens Gemini in another tab');
