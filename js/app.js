@@ -1758,9 +1758,14 @@
       ]));
     }
     if (q.explanation) { c.feedback.appendChild(el('div', { 'class': 'q-expl', text: q.explanation })); }
-    var sel = s.sel[q.id];
-    if (res === 'ko' && q.optExpl[sel]) { c.feedback.appendChild(optionNote(sel, q.optExpl[sel], false)); }
-    if (res !== 'na' && q.optExpl[q.answer]) { c.feedback.appendChild(optionNote(q.answer, q.optExpl[q.answer], true)); }
+    if (res === 'na') { return; }
+    // Al fallar, las de todas las opciones en su orden; si no, solo la de la correcta
+    each(q.options, function (o) {
+      var correct = o.letter === q.answer;
+      if (q.optExpl[o.letter] && (correct || res === 'ko')) {
+        c.feedback.appendChild(optionNote(o.letter, q.optExpl[o.letter], correct));
+      }
+    });
   }
 
   // Por qué una opción es correcta o incorrecta

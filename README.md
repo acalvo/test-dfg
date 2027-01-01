@@ -15,7 +15,7 @@ Web para practicar los tests y supuestos prácticos de las carpetas de PDFs, con
 - En el ordenador, el botón ☰ de la barra superior oculta y vuelve a mostrar el menú lateral, para dejar más sitio a los tests. La elección se recuerda en cada dispositivo.
 - En el menú, junto a cada test, un check verde si se han respondido alguna vez todas sus preguntas (en una o varias veces, en cualquier dispositivo) y un reloj naranja si solo algunas, o si hay respuestas en curso sin corregir en este dispositivo.
 - Página **Estadísticas**: preguntas practicadas y dominadas, porcentaje de acierto y gráficos de progresión, por carpeta, tema y test (ver [Estadísticas](#estadísticas)).
-- Al corregir, una explicación breve de por qué la opción elegida es incorrecta y por qué la correcta lo es, basada solo en el temario (ver [Explicaciones por opción](#explicaciones-por-opción)).
+- Al corregir, una explicación breve de por qué la respuesta correcta lo es y, si se falla, también de por qué no lo son las demás, basada solo en el temario (ver [Explicaciones por opción](#explicaciones-por-opción)).
 - Tema claro u oscuro según el del sistema, con un interruptor (sol y luna) en la barra superior para forzar uno u otro (ver [Tema claro y oscuro](#tema-claro-y-oscuro)).
 - HTML + JavaScript ES5 sin dependencias. Se publica en GitHub Pages.
 
@@ -149,7 +149,7 @@ En GitHub: **Settings → Pages → Build and deployment → Deploy from a branc
   - `opciones`: una por línea, en formato `a) texto`.
   - `respuesta`: la letra correcta, o `X` si la pregunta está anulada.
   - `explicacion`: el fundamento que aparece en las soluciones.
-  - `explicaciones`: por qué cada opción es correcta o incorrecta, una línea por opción (`a) texto`). Se muestra al corregir, bajo la opción elegida y la correcta.
+  - `explicaciones`: por qué cada opción es correcta o incorrecta, una línea por opción (`a) texto`). Al corregir se muestra la de la correcta; si se falla, las de todas las opciones, en orden.
   - Un párrafo `[calendario] 2026-03; 2026-04 festivos 2,3,28` dentro de un contexto se muestra como calendario.
 
   Después pulsa **Recargar preguntas desde la hoja** en Administración (o cierra y abre la pestaña).

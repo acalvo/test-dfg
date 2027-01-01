@@ -364,6 +364,12 @@ const SHOTS = process.env.SHOTS; // carpeta para capturas (opcional)
       await cq.locator('.ai-link[data-ai=Claude]').click();
       copied = await page.evaluate(() => window.copied);
       assert(copied.includes('Mi respuesta: b)\nRespuesta oficial: a)') && copied.includes('Explicación:\n'), 'answers and explanation copied once corrected');
+      const notesOf = q => q.locator('.q-note').evaluateAll(ns => ns.map(n => n.querySelector('b').textContent.trim() + (n.classList.contains('ok') ? ' ok' : ' ko')).join('|'));
+      const wrongNotes = await notesOf(cq);
+      assert(wrongNotes === 'Por qué la a) es correcta: ok|Por qué la b) es incorrecta: ko|Por qué la c) es incorrecta: ko|Por qué la d) es incorrecta: ko', 'a failed question explains every option in order: ' + wrongNotes);
+      const rq = page.locator('.q').nth(1), rAns = rowsJson.filter(r => r.id === tid + '-2')[0].answer;
+      await rq.locator('label.opt').nth('abcd'.indexOf(rAns)).click(); await rq.locator('[data-act=check]').click();
+      assert((await notesOf(rq)) === 'Por qué la ' + rAns + ') es correcta: ok', 'a right answer only explains the correct option');
       const icons = await cq.locator('.ai-link').evaluateAll(as => as.map(a => { const b = a.getBoundingClientRect(); return a.getAttribute('aria-label') + '|' + a.textContent + '|' + (b.width < 45 && a.querySelector('svg, img').getBoundingClientRect().width === 18); }));
       assert(icons.join() === 'Preguntar a Claude||true,Preguntar a Gemini||true', 'AI buttons are icons with an accessible name: ' + icons);
       assert(await cq.locator('.ai-link img').evaluate(i => i.complete && i.naturalWidth === 72), 'Gemini logo loads');
