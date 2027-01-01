@@ -37,6 +37,7 @@ css/app.css         estilos
 js/config.js        configuración (ID de cliente de Google, ID de la hoja, hashes de las cuentas permitidas)
 js/theme.js         tema claro u oscuro (se carga antes de pintar la página)
 js/app.js           aplicación
+img/gemini.png      logotipo de Gemini (72 x 72)
 tools/parse_pdfs.py extrae las preguntas de content/ a build/preguntas.json (y ejecuta add_extras.py)
 tools/add_extras.py añade a build/preguntas.json las explicaciones por opción de extra/
 tools/txt_a_pdf.py  convierte las transcripciones de los exámenes (content/**/*.txt) en PDFs con el formato estándar

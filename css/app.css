@@ -717,7 +717,6 @@ select {
 .ai-link { display: inline-block; padding: 9px; border-radius: 8px; line-height: 0; opacity: .75; }
 .ai-link:hover, .ai-link:focus { background: var(--hover-bg); opacity: 1; }
 .ai-link path { fill: #d97757; }
-.ai-link[data-ai=Gemini] path { fill: #4a86f0; }
 .copy-buffer { position: fixed; top: 0; left: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; font-size: 16px; }
 .toast {
   position: fixed;
