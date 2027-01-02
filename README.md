@@ -2,7 +2,7 @@
 
 Web para practicar los tests y supuestos prácticos de las carpetas de PDFs, con:
 
-- Menú con la misma estructura de carpetas que `content/`, dividido en **DFG** (Diputación Foral de Gipuzkoa: Batería, Exámenes, Generados, Supuestos prácticos y Test) y **GV** (Gobierno Vasco: Exámenes, Generados y Tests).
+- Menú con la misma estructura de carpetas que `content/`, dividido en **DFG** (Diputación Foral de Gipuzkoa: Batería, Exámenes, Generados, Supuestos prácticos y Test) y **GV** (Gobierno Vasco: Baterías 2022, Exámenes, Generados y Tests).
 - Preguntas y respuestas en el mismo orden que los PDFs (incluidos los enunciados de los supuestos y el calendario del supuesto de cómputo de plazos).
 - Botón **Corregir** en cada pregunta y botón **Corregir todas** en cada test.
 - Acceso solo con Google para las dos cuentas autorizadas (Alberto y Jon).
@@ -27,7 +27,7 @@ GitHub Pages es público: cualquier fichero del repositorio se puede descargar. 
 2. La hoja de cálculo solo está compartida con esas dos cuentas: Google rechaza cualquier otra petición.
 3. La web comprueba el correo y muestra «Acceso denegado» a cualquier otra cuenta. En `js/config.js` las cuentas están guardadas como hash SHA-256, para que las direcciones no aparezcan en el código público. Para añadir una cuenta: `printf '%s' 'correo@gmail.com' | shasum -a 256` y añade el resultado a `ALLOWED_EMAIL_HASHES`.
 
-`content/` (los PDFs de los tests), `build/` (las preguntas extraídas), `docs/` (el temario), `extra/` (las explicaciones, que citan el temario, y las fuentes de los tests generados), `originales/` (los PDFs originales de los exámenes y de los tests de `GV/Tests`) y `resumen/` (el PDF resumen del que salen los tests generados) están en `.gitignore` y **no se suben nunca**: es material con derechos de autor.
+`content/` (los PDFs de los tests), `build/` (las preguntas extraídas), `docs/` (el temario), `extra/` (las explicaciones, que citan el temario, y las fuentes de los tests generados), `originales/` (los PDFs originales de los exámenes, de las baterías de 2022 y de los tests de `GV/Tests`) y `resumen/` (el PDF resumen del que salen los tests generados) están en `.gitignore` y **no se suben nunca**: es material con derechos de autor.
 
 ## Estructura
 
@@ -45,7 +45,7 @@ tools/generados.py  convierte los tests de extra/generados/<DFG|GV>/ en content/
 tools/rutas.py      calcula el id de cada test a partir de la ruta de su PDF (conserva los ids anteriores a la reorganización)
 tests/              pruebas automáticas (Node + Playwright)
 content/            PDFs de los tests y supuestos, y transcripciones de los exámenes, en DFG/ y GV/ (no se publica)
-originales/         PDFs originales de los exámenes, que el parser no lee (no se publica)
+originales/         PDFs originales de los exámenes y de las baterías GV de 2022, que el parser no lee (no se publica)
 build/              preguntas extraídas (no se publica)
 docs/               temario en PDF (DFG/ y GV/), fuente única de las explicaciones (no se publica)
 extra/explicaciones explicaciones por opción, un fichero por test (no se publica)
@@ -162,6 +162,8 @@ En GitHub: **Settings → Pages → Build and deployment → Deploy from a branc
 >
 > Los tests de `GV/Tests` también se explican solo con `docs/GV/`, con la misma forma de citar los temas. La carpeta `TEMA 18-19-20 Y 21` tiene un test por tema: comunicación escrita (Tema 18, comunicación), comunicación oral (Tema 19) y la ciudadanía como destinataria (Tema 21). Los de `TEMAS NUEVOS 17-18 FUNCIÓN PÚBLICA - EBEP` citan el Tema 29 (EBEP y Ley 11/2022) y el Tema 17 (empleo público) y el Tema 18 (acceso al empleo) de `docs/GV/TEMAS NUEVOS/`, marcados como «(nuevo)». Las preguntas cuyo contenido no está en el temario (por ejemplo, el art. 96 de la Ley 39/2015, tramitación simplificada, o la Ley 53/1984 de incompatibilidades) se explican con «Según la solución oficial…» y se listan en la cabecera `//` del fichero.
 
+> Los tests de `GV/Baterías 2022` también se explican solo con `docs/GV/`, con la misma forma de citar los temas. Si el dato no aparece literalmente en el temario, la explicación lo dice («El temario no lo recoge…; es la solución oficial»).
+
 > Algunas preguntas de `DFG/Test/`, `DFG/Supuestos prácticos/` y `DFG/Exámenes` cuyo contenido no está en el temario DFG se explican con el temario GV. En ellas se cita «temario GV, Tema N», para no confundirlo con los temas DFG, y la cabecera del fichero lo indica.
 
 Cada test original tiene (o puede tener) un fichero `extra/explicaciones/<id del test>.txt`. El id del test son los 10 primeros caracteres del `id` de sus preguntas (`<id del test>-<número>`); la primera línea del fichero es un comentario con el nombre del test.
@@ -180,12 +182,13 @@ c) ...
 - **Estilo**: una o dos frases por opción, empezando por el artículo (`Art. X:`), o por `Tema N, <norma>, art. X:` cuando la norma no es la del test. En las preguntas «señala la incorrecta» se usa «es la incorrecta» / «así que no es la que se busca». En las de «todas son correctas» la parcial dice «es correcta, pero también las demás; la respuesta completa es la d)».
 - **Discrepancias**: cuando la solución oficial contradice el temario, la explicación lo dice con «Ojo:» y no se cambia la respuesta oficial. Para encontrarlas: `grep -n "Ojo" extra/explicaciones/*.txt`.
 
-### Cobertura (diciembre de 2026)
+### Cobertura (enero de 2027)
 
 | Grupo | Con explicación |
 |---|---|
 | `DFG/Test/` y `DFG/Supuestos prácticos/` | 974 de 989 |
 | `DFG/Exámenes` | 164 de 170 (1 anulada) |
+| `GV/Baterías 2022` | 1163 de 1163 |
 | `GV/Exámenes` | 280 de 407 (9 anuladas) |
 | `GV/Tests` | 1859 de 1862 (3 anuladas) |
 | `DFG/Generados/` y `GV/Generados/` | 2337 de 2337 |
@@ -224,6 +227,11 @@ python3 -c "import json;[print(r['id'],r['test'],r['n']) for r in json.load(open
   - **Erratas de los originales**: en TEST PRÁCTICO 7 EBEP, la opción a) de la P1 repetía la de la P19 y se ha cambiado por «Servicios especiales», que es la A del solucionario. En TEST PRÁCTICO 6 EBEP P11, el solucionario dice B y la fundamentación D; se deja la B. TEST PRÁCTICO 6 LEY 39-2015 tiene dos opciones «d)» en la P8 (se toma la primera, que es la c). El enunciado cortado de la P110 de TEST REPASO 1 se completa con el de la P17 del TEST 15.
   - **Estructura**: los supuestos que venían pegados a una opción o al título se han separado como enunciados propios (PRÁCTICOS 4, 5 y 8 de la Ley 39/2015 y PRÁCTICOS 1, 4, 5 y 7 de EBEP). La pregunta de reserva de TEST 1 39-2015 es la 31. TEST PRACTICO 1 ABSTENCIÓN-RECUSACIÓN no tiene opciones en el original: se han puesto «Sí/No hay causa de abstención», y la solución literal del original se muestra como nota cuando añade algo.
   - En las preguntas que se contradicen entre tests (por ejemplo, el plazo máximo que puede fijar una norma foral en TEST 4 P18 y PRÁCTICO 7 P2) se deja la respuesta oficial de cada uno, y la explicación lo advierte con «Ojo:».
+- **`GV/Baterías 2022/`** sale de las dos baterías de preguntas del Gobierno Vasco de 2022, Administrativo (706 preguntas) y Auxiliar Administrativo (701). Los PDFs originales están en `originales/GV/Baterías 2022/`. Son 50 tests y 1163 preguntas, ordenados por el tema del temario actual (`docs/GV/`), no por el de la batería. Cuando un tema da para ello hay un test por batería; si no, se juntan las dos o dos temas afines:
+  - **Descartadas**: 244 preguntas que no entran en el temario actual (informática, Correos, educación, gestión de la calidad…), que se basan en normas derogadas o datos superados, o que tienen más de una respuesta defendible. La lista completa, con el motivo de cada una, está en `extra/trabajo-gv-baterias/DESCARTADAS.md`.
+  - **Adaptadas**: 30 preguntas tienen el enunciado o alguna opción ajustados al temario actual (o una errata corregida). Lo avisa una nota en la solución.
+  - **Clave corregida**: la plantilla de respuestas no es oficial, así que cada clave se ha contrastado con el temario. Solo se ha cambiado la 352 de Administrativo, con una nota.
+  - **Fuente**: las decisiones y explicaciones están en `extra/trabajo-gv-baterias/exp/`, y `montar.py -w` (en esa carpeta) escribe los `.txt` de `content/` y los ficheros de `extra/explicaciones/`. Las correcciones se hacen en `exp/`, porque lo demás se sobrescribe. Después se ejecutan `tools/txt_a_pdf.py` y `tools/parse_pdfs.py`. El número original de cada pregunta está en un comentario `#` del `.txt`.
 - **`DFG/Exámenes/`** y **`GV/Exámenes/`** son exámenes oficiales de oposiciones (Diputación Foral de Gipuzkoa y Gobierno Vasco). Los originales no tienen un formato estándar: unos están escaneados, otros son bilingües y las plantillas de respuestas van en ficheros aparte. Por eso no se leen directamente:
   - Cada examen está **transcrito** en un `.txt` en `content/DFG/Exámenes/` o `content/GV/Exámenes/`: solo la versión en castellano, con el OCR revisado a mano contra la imagen en los escaneados. Esa transcripción es la fuente de verdad: las erratas se corrigen ahí.
   - `.venv/bin/python tools/txt_a_pdf.py [ficheros .txt]` genera a su lado un PDF con la maquetación estándar y lo comprueba leyéndolo con `parse_pdfs.py`; `parse_pdfs.py` solo ve esos PDFs. Sin argumentos convierte todos los `.txt` de `content/`. El formato del `.txt` está al principio del script.
